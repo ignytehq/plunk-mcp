@@ -1,0 +1,67 @@
+const DEFAULT_API_URL = "https://api.useplunk.com";
+
+export class PlunkClient {
+  private apiKey: string;
+  private baseUrl: string;
+
+  constructor(apiKey: string, baseUrl?: string) {
+    this.apiKey = apiKey;
+    this.baseUrl = (baseUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
+  }
+
+  async request(
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+    path: string,
+    body?: unknown,
+  ): Promise<unknown> {
+    const url = `${this.baseUrl}${path}`;
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.apiKey}`,
+      Accept: "application/json",
+    };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+
+    const res = await fetch(url, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+
+    const text = await res.text();
+    let data: unknown = text;
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        // leave as text
+      }
+    }
+
+    if (!res.ok) {
+      throw new Error(
+        `Plunk API ${method} ${path} failed: ${res.status} ${res.statusText} — ${
+          typeof data === "string" ? data : JSON.stringify(data)
+        }`,
+      );
+    }
+    return data;
+  }
+
+  get(path: string) {
+    return this.request("GET", path);
+  }
+  post(path: string, body?: unknown) {
+    return this.request("POST", path, body ?? {});
+  }
+  put(path: string, body?: unknown) {
+    return this.request("PUT", path, body ?? {});
+  }
+  patch(path: string, body?: unknown) {
+    return this.request("PATCH", path, body ?? {});
+  }
+  delete(path: string, body?: unknown) {
+    return this.request("DELETE", path, body);
+  }
+}
