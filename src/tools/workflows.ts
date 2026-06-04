@@ -121,6 +121,12 @@ export const workflowTools: ToolDef[] = [
     handler: ({ id }, plunk) => plunk.delete(`/workflows/${enc(id)}`),
   },
   {
+    name: "plunk_duplicate_workflow",
+    description: "Duplicate a workflow. The copy is always created disabled with no execution state.",
+    schema: Id,
+    handler: ({ id }, plunk) => plunk.post(`/workflows/${enc(id)}/duplicate`),
+  },
+  {
     name: "plunk_add_workflow_step",
     description: "Add a step to a workflow. Step types: EMAIL, DELAY, WAIT_FOR_EVENT, CONDITION, WEBHOOK, UPDATE_CONTACT.",
     schema: AddStep,

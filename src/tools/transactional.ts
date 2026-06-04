@@ -16,7 +16,7 @@ const SendSchema = z.object({
   from: z.union([
     z.string(),
     z.object({ name: z.string().optional(), email: z.string() }),
-  ]).optional(),
+  ]).optional().describe("Sender. Optional — falls back to the project's default sender when omitted."),
   reply: z.string().optional(),
   headers: z.record(z.string()).optional(),
   data: z.record(z.any()).optional().describe("Variables for template/body interpolation."),
@@ -31,8 +31,10 @@ const SendSchema = z.object({
 
 const TrackSchema = z.object({
   event: z.string().describe("Event name, e.g. 'user-signup'"),
-  email: z.string(),
-  subscribed: z.boolean().optional(),
+  email: z.string().describe("Contact email. Contact is auto-created if missing."),
+  subscribed: z.boolean().optional().describe(
+    "Subscription state to apply. Omit to preserve the contact's current state (new contacts default to subscribed). Pass false to track an event without resubscribing an unsubscribed contact."
+  ),
   data: z.record(z.any()).optional().describe(
     "Event/contact data. Use {value, persistent: false} to scope to workflows only."
   ),
@@ -51,9 +53,16 @@ export const transactionalTools: ToolDef[] = [
   },
   {
     name: "plunk_track_event",
-    description: "Track an event for a contact (creates the contact if missing). Used to drive workflows and segment filters.",
+    description: "Track an event for a contact (creates the contact if missing). Used to drive workflows and segment filters. Requires PLUNK_PUBLIC_KEY (pk_*) to be set — /v1/track is gated by the public key, not the secret key.",
     schema: TrackSchema,
-    handler: (args, plunk) => plunk.post("/v1/track", args),
+    handler: (args, plunk) => {
+      if (!plunk.hasPublicKey()) {
+        throw new Error(
+          "PLUNK_PUBLIC_KEY env var is required for plunk_track_event. Plunk's /v1/track endpoint is gated by the public API key (pk_*), not the secret key.",
+        );
+      }
+      return plunk.publicPost("/v1/track", args);
+    },
   },
   {
     name: "plunk_verify_email",

@@ -11,13 +11,14 @@ import { allTools, detectCapabilities, filterToolsByCapability } from "./tools/i
 
 const apiKey = process.env.PLUNK_API_KEY;
 const apiUrl = process.env.PLUNK_API_URL;
+const publicKey = process.env.PLUNK_PUBLIC_KEY;
 
 if (!apiKey) {
   console.error("PLUNK_API_KEY environment variable is required");
   process.exit(1);
 }
 
-const plunk = new PlunkClient(apiKey, apiUrl);
+const plunk = new PlunkClient(apiKey, apiUrl, publicKey);
 
 // Detect capabilities once at startup. Tools whose endpoint family doesn't
 // exist on this Plunk instance are hidden so Claude only sees what works.
@@ -41,7 +42,7 @@ const detectionPromise: Promise<void> = skipDetection
       });
 
 const server = new Server(
-  { name: "plunk-mcp", version: "1.0.0" },
+  { name: "plunk-mcp", version: "1.1.0" },
   { capabilities: { tools: {} } },
 );
 

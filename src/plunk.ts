@@ -2,21 +2,29 @@ const DEFAULT_API_URL = "https://api.useplunk.com";
 
 export class PlunkClient {
   private apiKey: string;
+  private publicKey: string | undefined;
   private baseUrl: string;
 
-  constructor(apiKey: string, baseUrl?: string) {
+  constructor(apiKey: string, baseUrl?: string, publicKey?: string) {
     this.apiKey = apiKey;
+    this.publicKey = publicKey;
     this.baseUrl = (baseUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
+  }
+
+  hasPublicKey(): boolean {
+    return Boolean(this.publicKey);
   }
 
   async request(
     method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     path: string,
     body?: unknown,
+    opts?: { usePublicKey?: boolean },
   ): Promise<unknown> {
     const url = `${this.baseUrl}${path}`;
+    const key = opts?.usePublicKey ? this.publicKey ?? this.apiKey : this.apiKey;
     const headers: Record<string, string> = {
-      Authorization: `Bearer ${this.apiKey}`,
+      Authorization: `Bearer ${key}`,
       Accept: "application/json",
     };
     if (body !== undefined) {
@@ -54,6 +62,9 @@ export class PlunkClient {
   }
   post(path: string, body?: unknown) {
     return this.request("POST", path, body ?? {});
+  }
+  publicPost(path: string, body?: unknown) {
+    return this.request("POST", path, body ?? {}, { usePublicKey: true });
   }
   put(path: string, body?: unknown) {
     return this.request("PUT", path, body ?? {});

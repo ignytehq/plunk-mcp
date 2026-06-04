@@ -76,7 +76,7 @@ export const contactTools: ToolDef[] = [
   },
   {
     name: "plunk_update_contact",
-    description: "Update fields on an existing contact (PATCH).",
+    description: "Update fields on an existing contact (PATCH). Pass `email` to change the address — returns 409 if another contact already uses it. In `data`, null deletes a key, empty strings are ignored, reserved keys are filtered out.",
     schema: Update,
     handler: ({ id, ...body }, plunk) => plunk.patch(`/contacts/${enc(id)}`, body),
   },

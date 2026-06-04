@@ -30,6 +30,7 @@ Add to `~/.claude.json` or your Claude Desktop config:
       "args": ["-y", "@ignytehq/plunk-mcp"],
       "env": {
         "PLUNK_API_KEY": "sk_your_secret_key_here",
+        "PLUNK_PUBLIC_KEY": "pk_your_public_key_here",
         "PLUNK_API_URL": "https://your-plunk-host"
       }
     }
@@ -38,6 +39,8 @@ Add to `~/.claude.json` or your Claude Desktop config:
 ```
 
 Restart Claude.
+
+`PLUNK_PUBLIC_KEY` is optional. Plunk's `/v1/track` endpoint is gated by the public key (`pk_*`), not the secret key — if you omit `PLUNK_PUBLIC_KEY`, `plunk_track_event` will 401 against v0.10+ instances.
 
 ### Multiple Plunk projects
 
@@ -72,7 +75,8 @@ Claude sees each as its own tool namespace.
 
 | Env var | Required | Default | What it does |
 |---|---|---|---|
-| `PLUNK_API_KEY` | yes | — | Secret API key (`sk_*`) from your project settings. |
+| `PLUNK_API_KEY` | yes | — | Secret API key (`sk_*`) from your project settings. Used for all admin endpoints and for `/v1/send` / `/v1/verify`. |
+| `PLUNK_PUBLIC_KEY` | no | — | Public API key (`pk_*`). Required for `plunk_track_event` — Plunk's `/v1/track` endpoint is gated by the public key, not the secret key. Without this set, `track_event` will 401. |
 | `PLUNK_API_URL` | no | `https://api.useplunk.com` | Base URL of your Plunk API. For self-hosted, point at the API host (e.g. `https://api.plunk.example.com`, or `https://plunk.example.com/api` if your reverse proxy maps it that way). |
 | `PLUNK_SKIP_CAPABILITY_DETECTION` | no | `false` | Skip the startup probe and expose every tool regardless of what your instance supports. Useful for debugging. |
 
