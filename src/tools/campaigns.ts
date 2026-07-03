@@ -53,6 +53,10 @@ const Test = z.object({
   email: z.string().describe("Where to send the test message."),
 });
 
+const BulkDelete = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(1000).describe("Campaign UUIDs to delete (up to 1000). Only draft campaigns can be bulk-deleted."),
+});
+
 const ListQuery = z.object({
   status: z.enum(["DRAFT", "SCHEDULED", "SENDING", "SENT", "CANCELLED"]).optional(),
   page: z.number().int().optional(),
@@ -100,6 +104,12 @@ export const campaignTools: ToolDef[] = [
     description: "Duplicate a campaign as a new DRAFT.",
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/campaigns/${enc(id)}/duplicate`),
+  },
+  {
+    name: "plunk_bulk_delete_campaigns",
+    description: "Delete up to 1000 draft campaigns in a single atomic call (Plunk v0.12+). Only draft campaigns are eligible; ownership + draft check + delete run in one Prisma transaction.",
+    schema: BulkDelete,
+    handler: (args, plunk) => plunk.post(`/campaigns/bulk-update`, { ...args, delete: true }),
   },
   {
     name: "plunk_send_campaign",

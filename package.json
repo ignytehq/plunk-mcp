@@ -1,6 +1,6 @@
 {
   "name": "@ignytehq/plunk-mcp",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Unofficial MCP server for Plunk — gives Claude (and any MCP client) tools for transactional email, contacts, campaigns, segments, templates, workflows, events, and analytics. Targets the actively-developed useplunk/plunk codebase.",
   "type": "module",
   "bin": {

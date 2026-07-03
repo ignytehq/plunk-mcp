@@ -10,9 +10,13 @@ const PublicId = z.object({
 });
 
 const Pagination = z.object({
-  page: z.number().int().optional(),
+  page: z.number().int().optional().describe("Legacy page-based pagination. Prefer `cursor`."),
+  cursor: z.string().optional().describe("Cursor-based pagination token from a previous response."),
   limit: z.number().int().optional(),
-  sort: z.enum(["alphabetical", "latest"]).optional(),
+  search: z.string().optional().describe("Case-insensitive substring match on email."),
+  subscribed: z.boolean().optional().describe("Filter by subscription state. Omit for both."),
+  sort: z.enum(["email", "createdAt", "alphabetical", "latest"]).optional().describe("Column to sort by. `email` and `createdAt` are v0.12+; `alphabetical` and `latest` are legacy aliases."),
+  dir: z.enum(["asc", "desc"]).optional().describe("Sort direction (used with `sort=email|createdAt`)."),
 });
 
 const Create = z.object({
@@ -51,13 +55,17 @@ const JobId = z.object({ jobId: z.string() });
 export const contactTools: ToolDef[] = [
   {
     name: "plunk_list_contacts",
-    description: "List contacts with optional pagination and sort.",
+    description: "List contacts. Supports cursor pagination, search (case-insensitive email substring), subscription-state filter, and column sort. `subscribed`, `sort=email|createdAt`, and `dir` require Plunk v0.12+.",
     schema: Pagination,
     handler: (args, plunk) => {
       const qs = new URLSearchParams();
       if (args.page) qs.set("page", String(args.page));
+      if (args.cursor) qs.set("cursor", args.cursor);
       if (args.limit) qs.set("limit", String(args.limit));
+      if (args.search) qs.set("search", args.search);
+      if (args.subscribed !== undefined) qs.set("subscribed", String(args.subscribed));
       if (args.sort) qs.set("sort", args.sort);
+      if (args.dir) qs.set("dir", args.dir);
       const q = qs.toString();
       return plunk.get(`/contacts${q ? `?${q}` : ""}`);
     },
@@ -70,7 +78,7 @@ export const contactTools: ToolDef[] = [
   },
   {
     name: "plunk_create_contact",
-    description: "Create or upsert a contact by email.",
+    description: "Create or upsert a contact by email. Emails are normalized server-side (case + whitespace) on v0.12+, so you don't need to lowercase or trim client-side.",
     schema: Create,
     handler: (args, plunk) => plunk.post("/contacts", args),
   },

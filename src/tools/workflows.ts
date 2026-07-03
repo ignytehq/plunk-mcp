@@ -39,7 +39,7 @@ const AddStep = z.object({
   name: z.string(),
   position: z.record(z.any()).describe("UI position (e.g. {x, y})"),
   config: z.record(z.any()).describe(
-    "Step-type-specific config. SEND_EMAIL: { templateId, recipient: { type: 'CONTACT' | 'CUSTOM', customEmail? } }. DELAY: { amount, unit: 'minutes'|'hours'|'days' }. WAIT_FOR_EVENT: { eventName, timeout? }. CONDITION: { field, operator, value? } or multi-branch shape. WEBHOOK: { url, method, headers?, body? }. UPDATE_CONTACT: { updates: {...} }.",
+    "Step-type-specific config. SEND_EMAIL: { templateId, recipient: { type: 'CONTACT' | 'CUSTOM', customEmail? } }. DELAY: { amount, unit: 'minutes'|'hours'|'days' } (max 365 days). WAIT_FOR_EVENT: { eventName, timeout? }. CONDITION: { field, operator, value? } or multi-branch shape. WEBHOOK: { url, method, headers?, body? } — url/headers/body support template variable interpolation (e.g. {{contact.email}}) on v0.12+. UPDATE_CONTACT: { updates?: {...}, subscriptionAction?: 'none'|'subscribe'|'unsubscribe' } — subscriptionAction lets a workflow change subscription state; at least one of updates or subscriptionAction is required.",
   ),
   templateId: z.string().uuid().optional().describe("Email template UUID, for SEND_EMAIL steps."),
   autoConnect: z.boolean().optional(),
@@ -70,6 +70,10 @@ const AddTransition = z.object({
 const TransitionRef = z.object({
   id: z.string().describe("Workflow UUID"),
   transitionId: z.string().describe("Transition UUID"),
+});
+
+const BulkDelete = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(1000).describe("Workflow UUIDs to delete (up to 1000)."),
 });
 
 const StartExecution = z.object({
@@ -125,6 +129,12 @@ export const workflowTools: ToolDef[] = [
     description: "Duplicate a workflow. The copy is always created disabled with no execution state.",
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/workflows/${enc(id)}/duplicate`),
+  },
+  {
+    name: "plunk_bulk_delete_workflows",
+    description: "Delete up to 1000 workflows in a single atomic call (Plunk v0.12+). Ownership check, active-execution guard, and delete run in one Prisma transaction — no partial deletes.",
+    schema: BulkDelete,
+    handler: (args, plunk) => plunk.post(`/workflows/bulk-update`, { ...args, delete: true }),
   },
   {
     name: "plunk_add_workflow_step",

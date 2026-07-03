@@ -5,6 +5,23 @@ All notable changes to `@ignytehq/plunk-mcp` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-07-03
+
+Targets Plunk v0.12.0 changes; backwards-compatible with v0.11.x instances.
+
+### Added
+- `plunk_bulk_delete_campaigns` — delete up to 1000 draft campaigns atomically via `POST /campaigns/bulk-update` (Plunk v0.12+).
+- `plunk_bulk_delete_workflows` — delete up to 1000 workflows atomically via `POST /workflows/bulk-update` (Plunk v0.12+).
+- `plunk_bulk_delete_templates` — delete up to 1000 templates atomically via `POST /templates/bulk-update` (Plunk v0.12+).
+- `plunk_list_contacts` gained `cursor`, `search`, `subscribed`, `sort` (`email` / `createdAt`), and `dir` (`asc` / `desc`) query params. The `subscribed` filter was removed in v0.11 and reintroduced in v0.12.
+
+### Changed
+- `plunk_create_contact` description notes that emails are normalized server-side (case + whitespace) on Plunk v0.12+ — no need to lowercase or trim client-side.
+- `plunk_add_workflow_step` config description updated:
+  - `WEBHOOK` step: url/headers/body support template variable interpolation (e.g. `{{contact.email}}`) on v0.12+.
+  - `UPDATE_CONTACT` step: gained `subscriptionAction` (`none` | `subscribe` | `unsubscribe`) — a workflow can now change subscription state as part of an update step. At least one of `updates` or `subscriptionAction` is required.
+  - `DELAY` step: documented the 365-day maximum.
+
 ## [1.1.0] - 2026-06-03
 
 Targets Plunk v0.11.0 changes; backwards-compatible with v0.10.x instances.

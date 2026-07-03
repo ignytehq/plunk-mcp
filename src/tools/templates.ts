@@ -27,6 +27,10 @@ const Update = z.object({
   type: z.enum(["TRANSACTIONAL", "MARKETING", "HEADLESS"]).optional(),
 });
 
+const BulkDelete = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(1000).describe("Template UUIDs to delete (up to 1000). Fails if any template is still referenced by a campaign or workflow."),
+});
+
 export const templateTools: ToolDef[] = [
   {
     name: "plunk_list_templates",
@@ -63,6 +67,12 @@ export const templateTools: ToolDef[] = [
     description: "Duplicate a template.",
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/templates/${enc(id)}/duplicate`),
+  },
+  {
+    name: "plunk_bulk_delete_templates",
+    description: "Delete up to 1000 templates in a single atomic call (Plunk v0.12+). Fails atomically if any template is still referenced.",
+    schema: BulkDelete,
+    handler: (args, plunk) => plunk.post(`/templates/bulk-update`, { ...args, delete: true }),
   },
   {
     name: "plunk_get_template_usage",

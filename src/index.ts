@@ -42,7 +42,7 @@ const detectionPromise: Promise<void> = skipDetection
       });
 
 const server = new Server(
-  { name: "plunk-mcp", version: "1.1.0" },
+  { name: "plunk-mcp", version: "1.2.0" },
   { capabilities: { tools: {} } },
 );
 
