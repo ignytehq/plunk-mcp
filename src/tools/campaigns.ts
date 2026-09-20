@@ -4,15 +4,18 @@ import { enc } from "../types.js";
 
 const Id = z.object({ id: z.string().describe("Campaign UUID") });
 
-const filterCondition: z.ZodTypeAny = z.lazy(() =>
-  z.object({
-    logic: z.enum(["AND", "OR"]),
-    groups: z.array(z.object({
-      filters: z.array(z.record(z.any())),
-      conditions: filterCondition.optional(),
-    })),
-  }),
-);
+// Recursive via a getter rather than z.lazy: zod 4 emits this as a proper
+// $ref/$defs JSON Schema, where the lazy form collapsed to `any` in tools/list
+// and left the model with no structure for the most complex input we expose.
+const filterCondition = z.object({
+  logic: z.enum(["AND", "OR"]),
+  groups: z.array(z.object({
+    filters: z.array(z.record(z.string(), z.any())),
+    get conditions() {
+      return filterCondition.optional();
+    },
+  })),
+});
 
 const Create = z.object({
   name: z.string(),
@@ -25,7 +28,7 @@ const Create = z.object({
   type: z.enum(["TRANSACTIONAL", "MARKETING", "HEADLESS"]).optional(),
   audienceType: z.enum(["ALL", "SEGMENT", "FILTERED"]).describe("ALL = whole subscribed list, SEGMENT = a segment, FILTERED = ad-hoc filter."),
   audienceCondition: filterCondition.optional().describe("Required when audienceType is FILTERED."),
-  segmentId: z.string().uuid().optional().describe("Required when audienceType is SEGMENT."),
+  segmentId: z.guid().optional().describe("Required when audienceType is SEGMENT."),
 });
 
 const Update = z.object({
@@ -54,7 +57,7 @@ const Test = z.object({
 });
 
 const BulkDelete = z.object({
-  ids: z.array(z.string().uuid()).min(1).max(1000).describe("Campaign UUIDs to delete (up to 1000). Only draft campaigns can be bulk-deleted."),
+  ids: z.array(z.guid()).min(1).max(1000).describe("Campaign UUIDs to delete (up to 1000). Only draft campaigns can be bulk-deleted."),
 });
 
 const ListQuery = z.object({

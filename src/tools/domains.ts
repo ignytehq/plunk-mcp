@@ -3,11 +3,11 @@ import type { ToolDef } from "../types.js";
 import { enc } from "../types.js";
 
 const ProjectId = z.object({
-  projectId: z.string().uuid().describe("Plunk project UUID. Find it in the dashboard URL or under project settings."),
+  projectId: z.guid().describe("Plunk project UUID. Find it in the dashboard URL or under project settings."),
 });
 
 const Create = z.object({
-  projectId: z.string().uuid(),
+  projectId: z.guid(),
   domain: z.string().describe("Bare domain name, e.g. 'mail.example.com'."),
 });
 

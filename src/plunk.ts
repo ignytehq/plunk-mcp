@@ -1,4 +1,7 @@
-const DEFAULT_API_URL = "https://api.useplunk.com";
+// Hosted API for the active useplunk/plunk codebase. NOT api.useplunk.com —
+// that host serves the legacy driaug/plunk API, where every unversioned route
+// this server uses (/contacts, /campaigns, /workflows, ...) returns 404.
+const DEFAULT_API_URL = "https://next-api.useplunk.com";
 
 export class PlunkClient {
   private apiKey: string;

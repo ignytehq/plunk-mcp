@@ -28,7 +28,7 @@ const Update = z.object({
 });
 
 const BulkDelete = z.object({
-  ids: z.array(z.string().uuid()).min(1).max(1000).describe("Template UUIDs to delete (up to 1000). Fails if any template is still referenced by a campaign or workflow."),
+  ids: z.array(z.guid()).min(1).max(1000).describe("Template UUIDs to delete (up to 1000). Fails if any template is still referenced by a campaign or workflow."),
 });
 
 export const templateTools: ToolDef[] = [

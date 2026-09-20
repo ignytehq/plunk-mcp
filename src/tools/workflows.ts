@@ -17,7 +17,7 @@ const Update = z.object({
   name: z.string().optional(),
   description: z.string().optional(),
   triggerType: z.enum(["EVENT", "MANUAL", "SCHEDULE"]).optional().describe("EVENT: triggered by track_event. MANUAL: started via plunk_start_workflow_execution. SCHEDULE: runs on a cron schedule."),
-  triggerConfig: z.record(z.any()).optional(),
+  triggerConfig: z.record(z.string(), z.any()).optional(),
   enabled: z.boolean().optional(),
   allowReentry: z.boolean().optional(),
 });
@@ -37,11 +37,11 @@ const AddStep = z.object({
     "Step type. TRIGGER = entry point (auto-created with workflow). SEND_EMAIL = send a templated email. DELAY = wait X time. WAIT_FOR_EVENT = wait for a specific event with timeout. CONDITION = if/else branching. EXIT = early exit. WEBHOOK = call an external URL. UPDATE_CONTACT = update contact fields.",
   ),
   name: z.string(),
-  position: z.record(z.any()).describe("UI position (e.g. {x, y})"),
-  config: z.record(z.any()).describe(
+  position: z.record(z.string(), z.any()).describe("UI position (e.g. {x, y})"),
+  config: z.record(z.string(), z.any()).describe(
     "Step-type-specific config. SEND_EMAIL: { templateId, recipient: { type: 'CONTACT' | 'CUSTOM', customEmail? } }. DELAY: { amount, unit: 'minutes'|'hours'|'days' } (max 365 days). WAIT_FOR_EVENT: { eventName, timeout? }. CONDITION: { field, operator, value? } or multi-branch shape. WEBHOOK: { url, method, headers?, body? } — url/headers/body support template variable interpolation (e.g. {{contact.email}}) on v0.12+. UPDATE_CONTACT: { updates?: {...}, subscriptionAction?: 'none'|'subscribe'|'unsubscribe' } — subscriptionAction lets a workflow change subscription state; at least one of updates or subscriptionAction is required.",
   ),
-  templateId: z.string().uuid().optional().describe("Email template UUID, for SEND_EMAIL steps."),
+  templateId: z.guid().optional().describe("Email template UUID, for SEND_EMAIL steps."),
   autoConnect: z.boolean().optional(),
 });
 
@@ -49,9 +49,9 @@ const UpdateStep = z.object({
   id: z.string().describe("Workflow UUID"),
   stepId: z.string().describe("Step UUID"),
   name: z.string().optional(),
-  position: z.record(z.any()).optional(),
-  config: z.record(z.any()).optional(),
-  templateId: z.string().uuid().nullable().optional(),
+  position: z.record(z.string(), z.any()).optional(),
+  config: z.record(z.string(), z.any()).optional(),
+  templateId: z.guid().nullable().optional(),
 });
 
 const StepRef = z.object({
@@ -61,9 +61,9 @@ const StepRef = z.object({
 
 const AddTransition = z.object({
   id: z.string().describe("Workflow UUID"),
-  fromStepId: z.string().uuid(),
-  toStepId: z.string().uuid(),
-  condition: z.record(z.any()).optional(),
+  fromStepId: z.guid(),
+  toStepId: z.guid(),
+  condition: z.record(z.string(), z.any()).optional(),
   priority: z.number().int().optional(),
 });
 
@@ -73,13 +73,13 @@ const TransitionRef = z.object({
 });
 
 const BulkDelete = z.object({
-  ids: z.array(z.string().uuid()).min(1).max(1000).describe("Workflow UUIDs to delete (up to 1000)."),
+  ids: z.array(z.guid()).min(1).max(1000).describe("Workflow UUIDs to delete (up to 1000)."),
 });
 
 const StartExecution = z.object({
   id: z.string().describe("Workflow UUID"),
-  contactId: z.string().uuid(),
-  context: z.record(z.any()).optional(),
+  contactId: z.guid(),
+  context: z.record(z.string(), z.any()).optional(),
 });
 
 const ExecutionRef = z.object({

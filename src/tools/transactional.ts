@@ -10,7 +10,7 @@ const SendSchema = z.object({
   to: z.union([recipient, z.array(recipient)]).describe("Recipient email, object, or array"),
   subject: z.string().optional().describe("Subject line. Required unless template is provided."),
   body: z.string().optional().describe("HTML or text body. Required unless template is provided."),
-  template: z.string().uuid().optional().describe("Template UUID to use instead of subject/body."),
+  template: z.guid().optional().describe("Template UUID to use instead of subject/body."),
   subscribed: z.boolean().optional(),
   name: z.string().optional().describe("Sender display name (legacy field)."),
   from: z.union([
@@ -18,8 +18,8 @@ const SendSchema = z.object({
     z.object({ name: z.string().optional(), email: z.string() }),
   ]).optional().describe("Sender. Optional — falls back to the project's default sender when omitted."),
   reply: z.string().optional(),
-  headers: z.record(z.string()).optional(),
-  data: z.record(z.any()).optional().describe("Variables for template/body interpolation."),
+  headers: z.record(z.string(), z.string()).optional(),
+  data: z.record(z.string(), z.any()).optional().describe("Variables for template/body interpolation."),
   attachments: z.array(z.object({
     filename: z.string(),
     content: z.string().describe("Base64-encoded file content."),
@@ -35,7 +35,7 @@ const TrackSchema = z.object({
   subscribed: z.boolean().optional().describe(
     "Subscription state to apply. Omit to preserve the contact's current state (new contacts default to subscribed). Pass false to track an event without resubscribing an unsubscribed contact."
   ),
-  data: z.record(z.any()).optional().describe(
+  data: z.record(z.string(), z.any()).optional().describe(
     "Event/contact data. Use {value, persistent: false} to scope to workflows only."
   ),
 });

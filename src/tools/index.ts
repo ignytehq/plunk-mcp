@@ -1,4 +1,5 @@
 import type { ToolDef } from "../types.js";
+import { annotationsFor } from "../annotations.js";
 import type { PlunkClient } from "../plunk.js";
 import { transactionalTools } from "./transactional.js";
 import { contactTools } from "./contacts.js";
@@ -18,7 +19,10 @@ type Capability = NonNullable<ToolDef["capability"]>;
 const tag = (tools: ToolDef[], cap: Capability): ToolDef[] =>
   tools.map((t) => ({ ...t, capability: t.capability ?? cap }));
 
-export const allTools: ToolDef[] = [
+const annotate = (tools: ToolDef[]): ToolDef[] =>
+  tools.map((t) => ({ ...t, annotations: t.annotations ?? annotationsFor(t.name) }));
+
+export const allTools: ToolDef[] = annotate([
   ...tag(transactionalTools, "core"),
   ...tag(contactTools, "core"),
   ...tag(campaignTools, "campaigns"),
@@ -30,7 +34,12 @@ export const allTools: ToolDef[] = [
   ...tag(activityTools, "activity"),
   ...tag(analyticsTools, "analytics"),
   ...tag(uploadTools, "uploads"),
-];
+]);
+
+/** Tools with no side effects — the only ones registered in read-only mode. */
+export function filterReadOnly(tools: ToolDef[]): ToolDef[] {
+  return tools.filter((t) => t.annotations?.readOnlyHint === true);
+}
 
 /**
  * Probe paths used to detect which capability families exist on the current

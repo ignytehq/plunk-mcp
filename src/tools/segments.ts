@@ -21,15 +21,18 @@ const Filter = z.object({
   unit: z.enum(["days", "hours", "minutes"]).optional(),
 });
 
-const FilterCondition: z.ZodTypeAny = z.lazy(() =>
-  z.object({
-    logic: z.enum(["AND", "OR"]),
-    groups: z.array(z.object({
-      filters: z.array(Filter),
-      conditions: FilterCondition.optional(),
-    })).min(1),
-  }),
-);
+// Recursive via a getter rather than z.lazy: zod 4 emits this as a proper
+// $ref/$defs JSON Schema, where the lazy form collapsed to `any` in tools/list
+// and left the model with no structure for the most complex input we expose.
+const FilterCondition = z.object({
+  logic: z.enum(["AND", "OR"]),
+  groups: z.array(z.object({
+    filters: z.array(Filter),
+    get conditions() {
+      return FilterCondition.optional();
+    },
+  })).min(1),
+});
 
 const Create = z.object({
   name: z.string(),

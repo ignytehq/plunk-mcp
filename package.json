@@ -1,7 +1,7 @@
 {
   "name": "@ignytehq/plunk-mcp",
-  "version": "1.2.0",
-  "description": "Unofficial MCP server for Plunk — gives Claude (and any MCP client) tools for transactional email, contacts, campaigns, segments, templates, workflows, events, and analytics. Targets the actively-developed useplunk/plunk codebase.",
+  "version": "2.0.0",
+  "description": "Unofficial MCP server for Plunk \u2014 gives Claude (and any MCP client) tools for transactional email, contacts, campaigns, segments, templates, workflows, events, and analytics. Targets the actively-developed useplunk/plunk codebase.",
   "type": "module",
   "bin": {
     "plunk-mcp": "dist/index.js"
@@ -16,19 +16,22 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "dev": "tsc --watch",
-    "prepare": "tsc && chmod +x dist/index.js 2>/dev/null || true"
+    "prepare": "tsc && chmod +x dist/index.js 2>/dev/null || true",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "pretest": "tsc"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.4",
-    "zod": "^3.23.8",
-    "zod-to-json-schema": "^3.23.5"
+    "@modelcontextprotocol/server": "^2.0.0",
+    "zod": "^4.6.5"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "vitest": "^5.0.1"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "keywords": [
     "mcp",

@@ -22,18 +22,18 @@ const Pagination = z.object({
 const Create = z.object({
   email: z.string(),
   subscribed: z.boolean().optional(),
-  data: z.record(z.any()).optional().describe("Custom contact fields, e.g. {plan: 'pro'}"),
+  data: z.record(z.string(), z.any()).optional().describe("Custom contact fields, e.g. {plan: 'pro'}"),
 });
 
 const Update = z.object({
   id: z.string(),
   email: z.string().optional(),
   subscribed: z.boolean().optional(),
-  data: z.record(z.any()).optional(),
+  data: z.record(z.string(), z.any()).optional(),
 }).describe("Patch an existing contact. Only fields provided are updated.");
 
 const BulkIds = z.object({
-  contactIds: z.array(z.string().uuid()).min(1).max(1000),
+  contactIds: z.array(z.guid()).min(1).max(1000),
 });
 
 const Lookup = z.object({
@@ -46,7 +46,7 @@ const Import = z.object({
   contacts: z.array(z.object({
     email: z.string(),
     subscribed: z.boolean().optional(),
-    data: z.record(z.any()).optional(),
+    data: z.record(z.string(), z.any()).optional(),
   })).describe("Inline contact list (alternative to CSV)"),
 }).passthrough().describe("Import contacts. Plunk also accepts CSV upload variants — pass extra fields as needed.");
 
