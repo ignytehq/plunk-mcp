@@ -37,6 +37,13 @@ const BulkIds = z.object({
   contactIds: z.array(z.guid()).min(1).max(1000),
 });
 
+const Snooze = z.object({
+  id: z.string().describe("Contact UUID."),
+  duration: z.enum(["2_weeks", "1_month", "6_months", "1_year"]).describe(
+    "How long to pause email for. The contact resubscribes automatically when it expires.",
+  ),
+});
+
 const Lookup = z.object({
   emails: z.array(z.string()).min(1).max(500).describe("Up to 500 emails to look up at once"),
 });
@@ -179,9 +186,30 @@ export const contactTools: ToolDef[] = [
         "The updated subscription state.",
       useWhen:
         "Someone asks to stop receiving mail. This is almost always the right tool rather than deletion.",
+      note:
+        "If they only want a break rather than to leave, plunk_snooze_contact pauses email for a set period and resubscribes them afterwards.",
     }),
     schema: PublicId,
     handler: ({ id }, plunk) => plunk.post(`/contacts/public/${enc(id)}/unsubscribe`),
+  },
+  {
+    name: "plunk_snooze_contact",
+    title: "Snooze contact",
+    description: describe({
+      purpose:
+        "Pause marketing email to a contact for a fixed period, after which they resubscribe automatically.",
+      notFor:
+        "A permanent opt-out, which is plunk_unsubscribe_contact. Snoozing is a break, not a goodbye.",
+      returns:
+        "The contact with its subscription state and the date the snooze expires.",
+      useWhen:
+        "Someone wants a rest from your email rather than to leave. Offering this instead of unsubscribing keeps the relationship and avoids a spam complaint.",
+      note:
+        "Requires Plunk v0.15+. While snoozed the contact counts as unsubscribed and is excluded from every send. Durations: 2_weeks, 1_month, 6_months, 1_year.",
+    }),
+    schema: Snooze,
+    handler: ({ id, duration }, plunk) =>
+      plunk.post(`/contacts/public/${enc(id)}/snooze`, { duration }),
   },
   {
     name: "plunk_lookup_contacts",

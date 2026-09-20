@@ -78,6 +78,11 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   plunk_delete_campaign: DESTROY,
   plunk_bulk_delete_campaigns: DESTROY,
   plunk_cancel_campaign: DESTROY,
+  // Reversible via plunk_unarchive_campaign; nothing is lost.
+  plunk_archive_campaign: UPDATE,
+  plunk_unarchive_campaign: UPDATE,
+  plunk_bulk_archive_campaigns: UPDATE,
+  plunk_list_campaign_recipients: READ,
   plunk_send_campaign: SEND,
   // Goes to one project member, not the audience — a write, but not a blast.
   plunk_test_campaign: CREATE,
@@ -98,6 +103,8 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   plunk_subscribe_contact: UPDATE,
   // Reversible via plunk_subscribe_contact, so not DESTROY.
   plunk_unsubscribe_contact: UPDATE,
+  // A timed pause that reverses itself; gentler than an unsubscribe.
+  plunk_snooze_contact: UPDATE,
   plunk_bulk_subscribe_contacts: UPDATE,
   plunk_bulk_unsubscribe_contacts: UPDATE,
   plunk_import_contacts: CREATE,
@@ -162,6 +169,7 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   plunk_add_workflow_step: CREATE,
   plunk_update_workflow_step: UPDATE,
   plunk_add_workflow_transition: CREATE,
+  plunk_insert_workflow_step: CREATE,
   // Runs the workflow against a contact, which can put mail in flight.
   plunk_start_workflow_execution: SEND,
   plunk_delete_workflow: DESTROY,

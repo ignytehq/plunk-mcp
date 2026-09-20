@@ -1,6 +1,6 @@
 # plunk-mcp
 
-A Model Context Protocol server for [Plunk](https://useplunk.com), the open-source self-hosted email platform. Gives Claude (and any MCP client) 88 tools across the Plunk API: transactional email, contacts, campaigns, segments, templates, workflows, events, analytics.
+A Model Context Protocol server for [Plunk](https://useplunk.com), the open-source self-hosted email platform. Gives Claude (and any MCP client) 94 tools across the Plunk API: transactional email, contacts, campaigns, segments, templates, workflows, events, analytics.
 
 Unofficial. Not affiliated with Plunk. Built by [Ignyte](https://github.com/ignytehq).
 
@@ -82,7 +82,7 @@ Claude sees each as its own tool namespace.
 | `PLUNK_API_KEY` | yes | — | Secret API key (`sk_*`) from your project settings. Used for all admin endpoints and for `/v1/send` / `/v1/verify`. |
 | `PLUNK_PUBLIC_KEY` | no | — | Public API key (`pk_*`). Required for `plunk_track_event` — Plunk's `/v1/track` endpoint is gated by the public key, not the secret key. Without this set, `track_event` will 401. |
 | `PLUNK_API_URL` | no | `https://next-api.useplunk.com` | Base URL of your Plunk API. For self-hosted, point at the API host (e.g. `https://api.plunk.example.com`, or `https://plunk.example.com/api` if your reverse proxy maps it that way). |
-| `PLUNK_READ_ONLY` | no | `false` | `true` registers only the 39 read-only tools. Nothing can be created, changed, sent or deleted. |
+| `PLUNK_READ_ONLY` | no | `false` | `true` registers only the 40 read-only tools. Nothing can be created, changed, sent or deleted. |
 | `PLUNK_ALLOW_UNCONFIRMED_SENDS` | no | `false` | `true` skips the confirmation prompt before sends and bulk deletes. For headless automation only. |
 | `PLUNK_MCP_API_KEY` | no | — | Takes precedence over `PLUNK_API_KEY`. Use it when `PLUNK_API_KEY` is already taken in the environment — see below. |
 | `PLUNK_MCP_API_URL` | no | — | Takes precedence over `PLUNK_API_URL`, for the same reason. |
@@ -120,12 +120,12 @@ Four areas, chosen because each one covers a regression that actually happened d
 
 A Plunk secret key is all-or-nothing over its project, so this server adds its own brakes.
 
-**Read-only mode is enforced by registration.** With `PLUNK_READ_ONLY=true` (or `--read-only`) the 49
+**Read-only mode is enforced by registration.** With `PLUNK_READ_ONLY=true` (or `--read-only`) the 54
 mutating tools are never registered, so they do not appear in `tools/list` and cannot be invoked even
 by name. The gate reads each tool's `readOnlyHint` annotation, and an unclassified tool defaults to
 destructive — a tool is excluded unless it is known to be safe, never the other way round.
 
-**Every tool is annotated.** All 88 carry `readOnlyHint`, `destructiveHint`, `idempotentHint` and
+**Every tool is annotated.** All 94 carry `readOnlyHint`, `destructiveHint`, `idempotentHint` and
 `openWorldHint`, so clients that gate on annotations can prompt before a send or a delete without
 pattern-matching on tool names. Sends (`plunk_send_campaign`, `plunk_send_transactional`,
 `plunk_start_workflow_execution`) are marked destructive: not destructive in the delete sense, but
@@ -169,7 +169,7 @@ variable and lose the gate altogether. The table lives in
 in the public slot, or a non-absolute API URL each exit with an explanation instead of letting every
 tool 401 one call at a time.
 
-The full classification lives in [`src/annotations.ts`](src/annotations.ts) — one table, 88 rows, so
+The full classification lives in [`src/annotations.ts`](src/annotations.ts) — one table, 94 rows, so
 the security posture of the server can be read in one screen.
 
 An API key still grants full read and write access to its project. Use a separate Plunk project for
@@ -177,16 +177,16 @@ anything you would not want an agent to change.
 
 ## What's in the box
 
-88 tools across 11 categories — 39 read-only, 49 mutating. At startup, the MCP probes one endpoint per category and only registers tools whose category responds — so on older `useplunk/plunk` releases, missing features are hidden rather than failing at call time.
+94 tools across 11 categories — 40 read-only, 54 mutating. At startup, the MCP probes one endpoint per category and only registers tools whose category responds — so on older `useplunk/plunk` releases, missing features are hidden rather than failing at call time.
 
 | Category | Tools | Highlights |
 |---|---|---|
 | Transactional | 3 | `send_transactional`, `track_event`, `verify_email` |
-| Contacts | 18 | CRUD, bulk import/subscribe/unsubscribe/delete, custom field management |
-| Campaigns | 11 | Full lifecycle: create, update, send, cancel, test, stats |
+| Contacts | 19 | CRUD, bulk import/subscribe/unsubscribe/delete, custom field management |
+| Campaigns | 15 | Full lifecycle: create, update, send, cancel, test, stats |
 | Segments | 10 | Dynamic + static segments, member management, recompute |
 | Templates | 8 | Reusable email templates referenced from sends/campaigns/workflows |
-| Workflows | 18 | Steps, transitions, executions — the whole automation builder |
+| Workflows | 19 | Steps, transitions, executions — the whole automation builder |
 | Events | 6 | Read API: history, stats, names, usage, delete |
 | Domains | 4 | Add, verify, delete sending domains |
 | Activity | 5 | Activity feed, stats, upcoming sends |
@@ -211,14 +211,14 @@ Every tool has a typed input schema, a short title, and a structured description
 **Note:**     version gates, limits, gotchas
 ```
 
-With 88 tools the failure mode is not a model that cannot use a tool — it is a model that picks the
+With 94 tools the failure mode is not a model that cannot use a tool — it is a model that picks the
 wrong one of four that sound alike. `Not for` is the load-bearing field, and every tool has one:
 `plunk_delete_contact` points at `plunk_unsubscribe_contact`, `plunk_delete_campaign` at
 `plunk_cancel_campaign`, `plunk_send_campaign` at `plunk_test_campaign`. Those cross-references are
 checked by the test suite, so a pointer can never name a tool that does not exist.
 
-The descriptions cost roughly 34 KB of context when all 88 tools are registered. `PLUNK_READ_ONLY`
-cuts that to the 39 read tools if an agent only needs to look.
+The descriptions cost roughly 38 KB of context when all 94 tools are registered. `PLUNK_READ_ONLY`
+cuts that to the 40 read tools if an agent only needs to look.
 
 ## Capability detection, briefly
 

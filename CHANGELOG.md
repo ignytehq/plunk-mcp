@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Migrated to the v2 MCP SDK, plus a safety model and a long-standing default-URL bug.
 
+### Added — Plunk v0.13 to v0.15 support
+- `plunk_snooze_contact` — pause marketing email for a fixed period (2 weeks to 1 year), after which
+  the contact resubscribes on their own. Plunk added this as a gentler alternative to unsubscribing,
+  and `plunk_unsubscribe_contact` now points at it. Plunk v0.15+.
+- `plunk_archive_campaign`, `plunk_unarchive_campaign`, `plunk_bulk_archive_campaigns` — hide finished
+  campaigns from the default list without losing their history. Reversible, so not behind the
+  confirmation gate. Plunk v0.15+.
+- `plunk_list_campaign_recipients` — the actual addresses that bounced or marked a campaign as spam,
+  rather than only the totals. Plunk v0.15+.
+- `plunk_insert_workflow_step` — insert a step into an existing connection, so A→B becomes A→new→B
+  with both sides rewired in one call. Safer than deleting a connection and rebuilding it, because
+  the workflow is never left broken partway through, and Plunk validates the result. Plunk v0.13+.
+- `plunk_list_campaigns` gained `search`, `archived`, `sort` and `dir`.
+- **Idempotency keys** on `plunk_send_transactional` and `plunk_track_event`. Pass an optional
+  `idempotencyKey` and a reused key is refused with 409 rather than sending twice, which makes a retry
+  after a timeout safe. Never derived automatically — an automatic key would silently change send
+  semantics, so it only applies when a caller asks for it. Plunk v0.13+.
+
+### Fixed
+- `plunk_track_event` no longer requires `PLUNK_PUBLIC_KEY`. Without one it upserts the contact and
+  records the event against its id, instead of failing. The fallback forwards `subscribed` only when
+  the caller set it, so tracking an event can never resubscribe someone who opted out.
+
 ### Breaking
 - **Node >= 20 required** (was >= 18). `@modelcontextprotocol/server` v2 requires it.
 - **`PLUNK_API_URL` now defaults to `https://next-api.useplunk.com`.** The previous default,
@@ -44,10 +67,10 @@ Migrated to the v2 MCP SDK, plus a safety model and a long-standing default-URL 
   round-trip; 2025-era clients get the push-style elicitation request; a client that can do neither is
   refused. `PLUNK_ALLOW_UNCONFIRMED_SENDS=true` bypasses the gate for headless automation. A declined
   prompt ends the call rather than being re-asked. The table lives in `src/confirmations.ts`.
-- **Read-only mode.** `PLUNK_READ_ONLY=true` or `--read-only` registers only the 39 read-only tools;
-  the 49 mutating ones are never registered, so they are absent from `tools/list` and cannot be invoked
+- **Read-only mode.** `PLUNK_READ_ONLY=true` or `--read-only` registers only the 40 read-only tools;
+  the 54 mutating ones are never registered, so they are absent from `tools/list` and cannot be invoked
   by name. Enforced at registration rather than at call time.
-- **Tool annotations on all 88 tools** — `readOnlyHint`, `destructiveHint`, `idempotentHint`,
+- **Tool annotations on all 94 tools** — `readOnlyHint`, `destructiveHint`, `idempotentHint`,
   `openWorldHint`. The classification lives in one table, `src/annotations.ts`, and `annotationsFor()`
   defaults to destructive, so a tool missing from the table is hidden in read-only mode rather than
   silently exposed.
@@ -60,8 +83,8 @@ Migrated to the v2 MCP SDK, plus a safety model and a long-standing default-URL 
   URL now exit with an explanation instead of letting every tool call 401.
 
 ### Changed
-- **Rewrote all 88 tool descriptions** into a consistent structure — Purpose / Not for / Returns /
-  Use when / Note — and gave every tool a short `title`. The `Not for` section is the point: with 88
+- **Rewrote all 94 tool descriptions** into a consistent structure — Purpose / Not for / Returns /
+  Use when / Note — and gave every tool a short `title`. The `Not for` section is the point: with 94
   tools the failure mode is a model picking the wrong one of four that sound alike, so every tool now
   names the sibling a caller probably wanted instead. Destructive tools point at their safer
   counterpart (`plunk_delete_contact` → `plunk_unsubscribe_contact`, `plunk_send_campaign` →
@@ -82,7 +105,7 @@ Migrated to the v2 MCP SDK, plus a safety model and a long-standing default-URL 
 - The confirmation gate is deliberately narrower than `destructiveHint`: it covers what is
   irreversible *and* wide. Single deletes are annotated but not gated — gating everything would train
   people to set `PLUNK_ALLOW_UNCONFIRMED_SENDS` and lose the gate altogether.
-- README tool count corrected: 88, not 84.
+- README tool count corrected: 94 tools (was documented as 84).
 - `plunk_add_domain` and `plunk_delete_domain` are kept, unlike in Plunk's own MCP server, which
   withholds them because those endpoints skip the admin-role check under API-key auth. Both are
   excluded from read-only mode, and `plunk_delete_domain` is now behind the confirmation gate.

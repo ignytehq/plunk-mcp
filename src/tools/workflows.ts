@@ -88,6 +88,12 @@ const ExecutionRef = z.object({
   executionId: z.string().describe("Execution UUID"),
 });
 
+const InsertStep = AddStep.omit({ autoConnect: true }).extend({
+  transitionId: z.string().describe(
+    "The connection to insert into. Get it from plunk_get_workflow.",
+  ),
+});
+
 export const workflowTools: ToolDef[] = [
   {
     name: "plunk_list_workflows",
@@ -230,7 +236,7 @@ export const workflowTools: ToolDef[] = [
       purpose:
         "Add a step to a workflow — send an email, wait, branch on a condition, call a webhook, or update the contact.",
       notFor:
-        "Connecting steps to each other. A step added here is orphaned until plunk_add_workflow_transition wires it in.",
+        "Slotting a step between two that are already connected — plunk_insert_workflow_step does that in one call and rewires both sides. A step added here is orphaned until plunk_add_workflow_transition wires it in.",
       returns:
         "The created step including its id, needed for transitions.",
       useWhen:
@@ -292,6 +298,24 @@ export const workflowTools: ToolDef[] = [
     }),
     schema: AddTransition,
     handler: ({ id, ...body }, plunk) => plunk.post(`/workflows/${enc(id)}/transitions`, body),
+  },
+  {
+    name: "plunk_insert_workflow_step",
+    title: "Insert step into a connection",
+    description: describe({
+      purpose:
+        "Add a step in the middle of an existing connection, so A to B becomes A to the new step to B, with both connections rewired for you.",
+      notFor:
+        "Adding a step at the end or start of a branch — plunk_add_workflow_step plus plunk_add_workflow_transition is the way to do that.",
+      returns: "The created step including its id.",
+      useWhen:
+        "Slotting a step into a workflow that already runs. This is safer than deleting a connection and rebuilding it by hand, because the graph is never left broken partway through.",
+      note:
+        "Requires Plunk v0.13+. Plunk validates the resulting connections, so a change that would strand contacts is rejected rather than half-applied.",
+    }),
+    schema: InsertStep,
+    handler: ({ id, transitionId, ...body }, plunk) =>
+      plunk.post(`/workflows/${enc(id)}/transitions/${enc(transitionId)}/insert-step`, body),
   },
   {
     name: "plunk_delete_workflow_transition",

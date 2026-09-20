@@ -21,6 +21,9 @@ const SendSchema = z.object({
   reply: z.string().optional(),
   headers: z.record(z.string(), z.string()).optional(),
   data: z.record(z.string(), z.any()).optional().describe("Variables for template/body interpolation."),
+  idempotencyKey: z.string().max(255).optional().describe(
+    "Optional. A unique string of your choosing that makes a retry safe: if this key was already used by the project, Plunk refuses the request with 409 instead of sending twice. Keys are remembered for 24 hours. Plunk v0.13+.",
+  ),
   attachments: z.array(z.object({
     filename: z.string(),
     content: z.string().describe("Base64-encoded file content."),
@@ -38,6 +41,9 @@ const TrackSchema = z.object({
   ),
   data: z.record(z.string(), z.any()).optional().describe(
     "Event/contact data. Use {value, persistent: false} to scope to workflows only."
+  ),
+  idempotencyKey: z.string().max(255).optional().describe(
+    "Optional. A unique string of your choosing that makes a retry safe: if this key was already used by the project, Plunk refuses the request with 409 instead of sending twice. Keys are remembered for 24 hours. Plunk v0.13+.",
   ),
 });
 
@@ -59,10 +65,11 @@ export const transactionalTools: ToolDef[] = [
       useWhen:
         "Messaging a named person or small set of people: a receipt, a reply, a notification.",
       note:
-        "Supply subject and body, or template. from is optional and falls back to the project's default sender. Sending to more than one recipient asks for confirmation first.",
+        "Supply subject and body, or template. from is optional and falls back to the project's default sender. Sending to more than one recipient asks for confirmation first. Pass idempotencyKey to make a retry safe after a timeout.",
     }),
     schema: SendSchema,
-    handler: (args, plunk) => plunk.post("/v1/send", args),
+    handler: ({ idempotencyKey, ...body }, plunk) =>
+      plunk.post("/v1/send", body, { idempotencyKey }),
   },
   {
     name: "plunk_track_event",
@@ -77,16 +84,36 @@ export const transactionalTools: ToolDef[] = [
       useWhen:
         "Something happened that automation should react to, or that you want to segment on later.",
       note:
-        "Omitting subscribed preserves the contact's current subscription state; passing true would resubscribe someone who opted out. Uses PLUNK_PUBLIC_KEY when set, otherwise upserts the contact first.",
+        "Omitting subscribed preserves the contact's current subscription state; passing true would resubscribe someone who opted out. Works with or without PLUNK_PUBLIC_KEY: with it, one request; without it, the contact is upserted first and the event recorded against it. Pass idempotencyKey to make a retry safe after a timeout.",
     }),
     schema: TrackSchema,
-    handler: (args, plunk) => {
-      if (!plunk.hasPublicKey()) {
+    handler: async ({ idempotencyKey, ...args }, plunk) => {
+      // /v1/track takes an email and upserts the contact, but it is the one
+      // endpoint gated by the public key. With only a secret key, reproduce it
+      // in two steps rather than failing: upsert the contact, then record the
+      // event against its id.
+      if (plunk.hasPublicKey()) {
+        return plunk.publicPost("/v1/track", args, { idempotencyKey });
+      }
+      const { event, email, subscribed, data } = args;
+      // `subscribed` is forwarded only when the caller set it. Defaulting it to
+      // true here would resubscribe someone who had opted out, just because an
+      // event was tracked for them.
+      const contact = (await plunk.post("/contacts", {
+        email,
+        ...(subscribed === undefined ? {} : { subscribed }),
+        ...(data === undefined ? {} : { data }),
+      })) as { id?: string };
+      if (!contact?.id) {
         throw new Error(
-          "PLUNK_PUBLIC_KEY env var is required for plunk_track_event. Plunk's /v1/track endpoint is gated by the public API key (pk_*), not the secret key.",
+          `Could not resolve a contact for ${email} while tracking "${event}" without a public key.`,
         );
       }
-      return plunk.publicPost("/v1/track", args);
+      return plunk.post(
+        "/events/track",
+        { name: event, contactId: contact.id, data },
+        { idempotencyKey },
+      );
     },
   },
   {

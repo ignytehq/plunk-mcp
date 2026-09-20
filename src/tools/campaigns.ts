@@ -57,14 +57,34 @@ const Test = z.object({
   email: z.string().describe("Where to send the test message."),
 });
 
+const Recipients = z.object({
+  id: z.string().describe("Campaign UUID."),
+  type: z.enum(["bounced", "complained"]).optional().describe(
+    "Which recipients to list. Defaults to bounced.",
+  ),
+  limit: z.number().int().min(1).max(100).optional().describe("Per page, max 100."),
+  cursor: z.string().optional().describe("Cursor from a previous page."),
+});
+
+const BulkArchive = z.object({
+  ids: z.array(z.guid()).min(1).max(1000).describe("Campaign UUIDs (up to 1000)."),
+  archived: z.boolean().describe("true archives, false restores."),
+});
+
 const BulkDelete = z.object({
   ids: z.array(z.guid()).min(1).max(1000).describe("Campaign UUIDs to delete (up to 1000). Only draft campaigns can be bulk-deleted."),
 });
 
 const ListQuery = z.object({
   status: z.enum(["DRAFT", "SCHEDULED", "SENDING", "SENT", "CANCELLED"]).optional(),
+  search: z.string().optional().describe("Filter by name or subject."),
+  archived: z.boolean().optional().describe(
+    "true lists archived campaigns instead of the default list. Plunk v0.15+.",
+  ),
   page: z.number().int().optional(),
   pageSize: z.number().int().optional(),
+  sort: z.enum(["name", "createdAt", "status"]).optional(),
+  dir: z.enum(["asc", "desc"]).optional(),
 });
 
 export const campaignTools: ToolDef[] = [
@@ -80,6 +100,8 @@ export const campaignTools: ToolDef[] = [
         "A page of campaigns with ids, names, subjects and statuses.",
       useWhen:
         "You need a campaign id, or the user asks what campaigns exist or what is scheduled.",
+      note:
+        "Archived campaigns are hidden by default; pass archived true to see them. Search, sort and the archived filter require Plunk v0.15+.",
     }),
     schema: ListQuery,
     handler: (args, plunk) => {
@@ -190,6 +212,76 @@ export const campaignTools: ToolDef[] = [
     handler: (args, plunk) => plunk.post(`/campaigns/bulk-update`, { ...args, delete: true }),
   },
   {
+    name: "plunk_archive_campaign",
+    title: "Archive campaign",
+    description: describe({
+      purpose:
+        "Hide a campaign from the default list while keeping it and all its performance history intact.",
+      notFor:
+        "Getting rid of one for good, which is plunk_delete_campaign and discards the history with it.",
+      returns: "The archived campaign.",
+      useWhen:
+        "Tidying up finished or abandoned campaigns without losing the record of how they did.",
+      note:
+        "Requires Plunk v0.15+. Fully reversible with plunk_unarchive_campaign. Scheduled and sending campaigns cannot be archived, since they still need attention.",
+    }),
+    schema: Id,
+    handler: ({ id }, plunk) => plunk.post(`/campaigns/${enc(id)}/archive`),
+  },
+  {
+    name: "plunk_unarchive_campaign",
+    title: "Restore campaign",
+    description: describe({
+      purpose: "Bring an archived campaign back into the default list.",
+      notFor:
+        "Recovering a deleted campaign. Deletion is permanent; only archiving can be undone.",
+      returns: "The restored campaign.",
+      useWhen: "An archived campaign is needed again, to review or to duplicate.",
+      note: "Requires Plunk v0.15+.",
+    }),
+    schema: Id,
+    handler: ({ id }, plunk) => plunk.post(`/campaigns/${enc(id)}/unarchive`),
+  },
+  {
+    name: "plunk_bulk_archive_campaigns",
+    title: "Bulk archive campaigns",
+    description: describe({
+      purpose: "Archive or restore up to 1000 campaigns in one call.",
+      notFor:
+        "Deleting them, which is plunk_bulk_delete_campaigns and cannot be undone.",
+      returns: "The outcome of the batch.",
+      useWhen: "Clearing a backlog of finished campaigns out of the way in bulk.",
+      note:
+        "Requires Plunk v0.15+. Reversible: pass archived false to restore. No confirmation is asked because nothing is lost.",
+    }),
+    schema: BulkArchive,
+    handler: (args, plunk) => plunk.post(`/campaigns/bulk-update`, args),
+  },
+  {
+    name: "plunk_list_campaign_recipients",
+    title: "Campaign bounces and complaints",
+    description: describe({
+      purpose:
+        "List the individual recipients whose mail bounced, or who marked a campaign as spam.",
+      notFor:
+        "The totals, which are in plunk_get_campaign_stats. This names the actual addresses behind those numbers.",
+      returns: "A page of recipients with a cursor for the next page.",
+      useWhen:
+        "A campaign shows a worrying bounce or complaint rate and you need to see who, so the addresses can be cleaned up.",
+      note:
+        "Requires Plunk v0.15+. Capped at 100 per page. Repeated bounces and complaints are what damage a sending domain's reputation, so act on these rather than just reading them.",
+    }),
+    schema: Recipients,
+    handler: ({ id, ...q }, plunk) => {
+      const qs = new URLSearchParams();
+      if (q.type) qs.set("type", q.type);
+      if (q.limit) qs.set("limit", String(q.limit));
+      if (q.cursor) qs.set("cursor", q.cursor);
+      const s = qs.toString();
+      return plunk.get(`/campaigns/${enc(id)}/recipients${s ? `?${s}` : ""}`);
+    },
+  },
+  {
     name: "plunk_send_campaign",
     title: "Send campaign",
     description: describe({
@@ -220,7 +312,7 @@ export const campaignTools: ToolDef[] = [
       useWhen:
         "A send was started in error, or a scheduled send should no longer happen.",
       note:
-        "Cancelling stops remaining recipients only. On Plunk v0.15+ a cancelled campaign becomes an editable draft again.",
+        "Only stops recipients not yet reached; delivered mail cannot be recalled. On Plunk v0.15+ a cancelled campaign returns to an editable draft, so it can be fixed and sent again.",
     }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/campaigns/${enc(id)}/cancel`),
@@ -253,6 +345,8 @@ export const campaignTools: ToolDef[] = [
         "Counts and rates for this campaign.",
       useWhen:
         "The user asks how a specific campaign performed.",
+      note:
+        "For the actual addresses behind the bounce and complaint counts, use plunk_list_campaign_recipients.",
     }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.get(`/campaigns/${enc(id)}/stats`),

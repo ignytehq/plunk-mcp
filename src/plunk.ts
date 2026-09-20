@@ -22,7 +22,7 @@ export class PlunkClient {
     method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     path: string,
     body?: unknown,
-    opts?: { usePublicKey?: boolean },
+    opts?: { usePublicKey?: boolean; idempotencyKey?: string },
   ): Promise<unknown> {
     const url = `${this.baseUrl}${path}`;
     const key = opts?.usePublicKey ? this.publicKey ?? this.apiKey : this.apiKey;
@@ -32,6 +32,11 @@ export class PlunkClient {
     };
     if (body !== undefined) {
       headers["Content-Type"] = "application/json";
+    }
+    // Plunk rejects a reused key with 409 rather than replaying the first
+    // result, so this makes a retry safe to attempt, not silently idempotent.
+    if (opts?.idempotencyKey) {
+      headers["Idempotency-Key"] = opts.idempotencyKey;
     }
 
     const res = await fetch(url, {
@@ -63,11 +68,11 @@ export class PlunkClient {
   get(path: string) {
     return this.request("GET", path);
   }
-  post(path: string, body?: unknown) {
-    return this.request("POST", path, body ?? {});
+  post(path: string, body?: unknown, opts?: { idempotencyKey?: string }) {
+    return this.request("POST", path, body ?? {}, opts);
   }
-  publicPost(path: string, body?: unknown) {
-    return this.request("POST", path, body ?? {}, { usePublicKey: true });
+  publicPost(path: string, body?: unknown, opts?: { idempotencyKey?: string }) {
+    return this.request("POST", path, body ?? {}, { ...opts, usePublicKey: true });
   }
   put(path: string, body?: unknown) {
     return this.request("PUT", path, body ?? {});
