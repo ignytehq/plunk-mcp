@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ToolDef } from "../types.js";
+import { describe } from "../describe.js";
 
 const recipient = z.union([
   z.string().describe("Email address"),
@@ -47,13 +48,37 @@ const VerifySchema = z.object({
 export const transactionalTools: ToolDef[] = [
   {
     name: "plunk_send_transactional",
-    description: "Send a transactional email. Provide subject+body OR a template UUID.",
+    title: "Send email",
+    description: describe({
+      purpose:
+        "Send a one-off email to specific recipients, with an inline subject and body or a template id.",
+      notFor:
+        "Mail to a list or segment — that is a campaign (plunk_create_campaign then plunk_send_campaign), which respects unsubscribes properly.",
+      returns:
+        "Confirmation of the send.",
+      useWhen:
+        "Messaging a named person or small set of people: a receipt, a reply, a notification.",
+      note:
+        "Supply subject and body, or template. from is optional and falls back to the project's default sender. Sending to more than one recipient asks for confirmation first.",
+    }),
     schema: SendSchema,
     handler: (args, plunk) => plunk.post("/v1/send", args),
   },
   {
     name: "plunk_track_event",
-    description: "Track an event for a contact (creates the contact if missing). Used to drive workflows and segment filters. Requires PLUNK_PUBLIC_KEY (pk_*) to be set — /v1/track is gated by the public key, not the secret key.",
+    title: "Track event",
+    description: describe({
+      purpose:
+        "Record that a contact did something. Events drive workflow triggers and segment filters, and the contact is created if it does not exist.",
+      notFor:
+        "Reading events back — that is plunk_list_events or plunk_get_contact_events. This writes one.",
+      returns:
+        "Confirmation that the event was recorded.",
+      useWhen:
+        "Something happened that automation should react to, or that you want to segment on later.",
+      note:
+        "Omitting subscribed preserves the contact's current subscription state; passing true would resubscribe someone who opted out. Uses PLUNK_PUBLIC_KEY when set, otherwise upserts the contact first.",
+    }),
     schema: TrackSchema,
     handler: (args, plunk) => {
       if (!plunk.hasPublicKey()) {
@@ -66,7 +91,17 @@ export const transactionalTools: ToolDef[] = [
   },
   {
     name: "plunk_verify_email",
-    description: "Validate that an email address is deliverable.",
+    title: "Verify email address",
+    description: describe({
+      purpose:
+        "Check whether an address is plausibly deliverable: syntax, disposable-domain lists, plus-addressing and MX records.",
+      notFor:
+        "Checking whether someone is already a contact — use plunk_get_contact or plunk_lookup_contacts. This validates an address, not your database.",
+      returns:
+        "A verdict on the address with the reasons behind it.",
+      useWhen:
+        "Before adding an address a user typed, or when investigating bounces.",
+    }),
     schema: VerifySchema,
     handler: (args, plunk) => plunk.post("/v1/verify", args),
     capability: "verify",

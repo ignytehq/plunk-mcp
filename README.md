@@ -201,7 +201,24 @@ Tool names follow `plunk_<verb>_<resource>`. Examples:
 - `plunk_create_segment` (full filter-condition schema)
 - `plunk_get_analytics_timeseries`, `plunk_get_top_campaigns`
 
-Every tool has a typed input schema. Claude knows what to pass.
+Every tool has a typed input schema, a short title, and a structured description:
+
+```
+**Purpose:**  what it does
+**Not for:**  the sibling you probably wanted instead, and why
+**Returns:**  the shape of a success
+**Use when:** the situation that should make you reach for it
+**Note:**     version gates, limits, gotchas
+```
+
+With 88 tools the failure mode is not a model that cannot use a tool — it is a model that picks the
+wrong one of four that sound alike. `Not for` is the load-bearing field, and every tool has one:
+`plunk_delete_contact` points at `plunk_unsubscribe_contact`, `plunk_delete_campaign` at
+`plunk_cancel_campaign`, `plunk_send_campaign` at `plunk_test_campaign`. Those cross-references are
+checked by the test suite, so a pointer can never name a tool that does not exist.
+
+The descriptions cost roughly 34 KB of context when all 88 tools are registered. `PLUNK_READ_ONLY`
+cuts that to the 39 read tools if an agent only needs to look.
 
 ## Capability detection, briefly
 

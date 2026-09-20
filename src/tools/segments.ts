@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ToolDef } from "../types.js";
+import { describe } from "../describe.js";
 import { enc } from "../types.js";
 
 const Id = z.object({ id: z.string().describe("Segment UUID") });
@@ -61,61 +62,169 @@ const Members = z.object({
 export const segmentTools: ToolDef[] = [
   {
     name: "plunk_list_segments",
-    description: "List all segments in the project.",
+    title: "List segments",
+    description: describe({
+      purpose:
+        "List saved audience segments with their names, types and current sizes.",
+      notFor:
+        "The contacts inside a segment — that is plunk_list_segment_contacts. This returns the segments themselves.",
+      returns:
+        "All segments with ids, types, conditions and counts.",
+      useWhen:
+        "You need a segment id for a campaign, or the user asks what audiences exist and how big they are.",
+    }),
     schema: z.object({}),
     handler: (_args, plunk) => plunk.get("/segments"),
   },
   {
     name: "plunk_get_segment",
-    description: "Get a segment by UUID.",
+    title: "Get segment",
+    description: describe({
+      purpose:
+        "Fetch one segment in full, including its filter condition tree.",
+      notFor:
+        "Its members, which is plunk_list_segment_contacts.",
+      returns:
+        "The complete segment record with its condition.",
+      useWhen:
+        "Working out why a segment matches who it matches, before editing its filter.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.get(`/segments/${enc(id)}`),
   },
   {
     name: "plunk_list_segment_contacts",
-    description: "List contacts that are members of a segment.",
+    title: "List segment members",
+    description: describe({
+      purpose:
+        "List the contacts currently in a segment.",
+      notFor:
+        "The segment's definition, which is plunk_get_segment.",
+      returns:
+        "The contacts in this segment.",
+      useWhen:
+        "Checking who a campaign would actually reach before sending to this segment.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.get(`/segments/${enc(id)}/contacts`),
   },
   {
     name: "plunk_create_segment",
-    description: "Create a new segment. DYNAMIC segments auto-recompute via the condition; STATIC segments hold a manual member list.",
+    title: "Create segment",
+    description: describe({
+      purpose:
+        "Create a reusable audience. A DYNAMIC segment re-evaluates its filter continuously, so contacts join and leave on their own; a STATIC one holds a membership you manage by hand.",
+      notFor:
+        "A one-off audience for a single campaign — plunk_create_campaign accepts an inline filter via audienceType FILTERED, with no segment to maintain afterwards.",
+      returns:
+        "The created segment including its id.",
+      useWhen:
+        "The same audience will be reused, or the user wants to see it in the dashboard.",
+      note:
+        "DYNAMIC requires a condition. trackMembership emits entry and exit events that workflows can trigger on.",
+    }),
     schema: Create,
     handler: (args, plunk) => plunk.post("/segments", args),
   },
   {
     name: "plunk_update_segment",
-    description: "Update segment fields.",
+    title: "Update segment",
+    description: describe({
+      purpose:
+        "Change a segment's name, description or filter condition.",
+      notFor:
+        "Adding or removing individual people from a STATIC segment — use plunk_add_segment_members and plunk_remove_segment_members.",
+      returns:
+        "The updated segment.",
+      useWhen:
+        "Refining who a dynamic segment should match.",
+      note:
+        "Changing the condition of a DYNAMIC segment changes who is in it, which changes who any campaign targeting it will reach.",
+    }),
     schema: Update,
     handler: ({ id, ...body }, plunk) => plunk.patch(`/segments/${enc(id)}`, body),
   },
   {
     name: "plunk_delete_segment",
-    description: "Delete a segment.",
+    title: "Delete segment",
+    description: describe({
+      purpose:
+        "Permanently delete a segment. The contacts themselves are untouched.",
+      notFor:
+        "Removing people from the segment while keeping it, which is plunk_remove_segment_members.",
+      returns:
+        "Confirmation of the deletion.",
+      useWhen:
+        "A segment is no longer needed. Campaigns configured to target it will lose their audience.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.delete(`/segments/${enc(id)}`),
   },
   {
     name: "plunk_add_segment_members",
-    description: "Add contacts to a STATIC segment by email (up to 500).",
+    title: "Add segment members",
+    description: describe({
+      purpose:
+        "Add contacts to a STATIC segment by email address, optionally creating any that do not exist yet.",
+      notFor:
+        "A DYNAMIC segment, whose membership is decided by its filter — edit the condition with plunk_update_segment instead.",
+      returns:
+        "The result of the membership change.",
+      useWhen:
+        "Hand-curating an audience, or importing a list someone supplied.",
+      note:
+        "Up to 500 emails per call. createMissing decides whether unknown addresses become new contacts.",
+    }),
     schema: Members,
     handler: ({ id, ...body }, plunk) => plunk.post(`/segments/${enc(id)}/members`, body),
   },
   {
     name: "plunk_remove_segment_members",
-    description: "Remove contacts from a STATIC segment by email.",
+    title: "Remove segment members",
+    description: describe({
+      purpose:
+        "Remove contacts from a STATIC segment. The contacts themselves are not deleted.",
+      notFor:
+        "Deleting contacts (plunk_delete_contact) or unsubscribing them (plunk_unsubscribe_contact). This only changes membership.",
+      returns:
+        "The result of the membership change.",
+      useWhen:
+        "Pruning a hand-curated audience.",
+      note:
+        "Up to 500 emails per call.",
+    }),
     schema: Members,
     handler: ({ id, ...body }, plunk) => plunk.delete(`/segments/${enc(id)}/members`, body),
   },
   {
     name: "plunk_compute_segment",
-    description: "Force a full recompute of segment membership (DYNAMIC segments).",
+    title: "Recompute segment",
+    description: describe({
+      purpose:
+        "Force a DYNAMIC segment to re-evaluate its filter now rather than waiting for its normal refresh.",
+      notFor:
+        "Refreshing only the displayed count, which is the cheaper plunk_refresh_segment_count.",
+      returns:
+        "The recomputed segment state.",
+      useWhen:
+        "Contacts or events changed and the segment must be current before you send to it.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/segments/${enc(id)}/compute`),
   },
   {
     name: "plunk_refresh_segment_count",
-    description: "Quickly refresh the cached member count without a full recompute.",
+    title: "Refresh segment count",
+    description: describe({
+      purpose:
+        "Recalculate a segment's cached member count.",
+      notFor:
+        "Re-evaluating membership itself, which is plunk_compute_segment. This updates the number, not who is in it.",
+      returns:
+        "The refreshed count.",
+      useWhen:
+        "A displayed size looks stale and you only need the figure corrected.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/segments/${enc(id)}/refresh`),
   },

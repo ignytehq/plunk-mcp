@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ToolDef } from "../types.js";
+import { describe } from "../describe.js";
 import { enc } from "../types.js";
 
 const Id = z.object({ id: z.string().describe("Template UUID") });
@@ -34,49 +35,133 @@ const BulkDelete = z.object({
 export const templateTools: ToolDef[] = [
   {
     name: "plunk_list_templates",
-    description: "List all email templates.",
+    title: "List templates",
+    description: describe({
+      purpose:
+        "List every reusable email template in the project, with its id, name and subject.",
+      notFor:
+        "Finding out where a template is used — that is plunk_get_template_usage. This returns the templates themselves, not their bodies in full.",
+      returns:
+        "All templates with ids, names and subjects.",
+      useWhen:
+        "You need a template id to reference from a send, campaign or workflow step, or the user asks what templates exist.",
+    }),
     schema: z.object({}),
     handler: (_args, plunk) => plunk.get("/templates"),
   },
   {
     name: "plunk_get_template",
-    description: "Get a template by UUID.",
+    title: "Get template",
+    description: describe({
+      purpose:
+        "Fetch one template in full, including its HTML body and subject.",
+      notFor:
+        "Browsing what exists — use plunk_list_templates, which is far cheaper than fetching bodies one by one.",
+      returns:
+        "The complete template record.",
+      useWhen:
+        "You are about to edit a template and need its current body, or the user asks what a specific template says.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.get(`/templates/${enc(id)}`),
   },
   {
     name: "plunk_create_template",
-    description: "Create a reusable email template. Reference its UUID from send/campaign/workflow tools.",
+    title: "Create template",
+    description: describe({
+      purpose:
+        "Create a reusable email template that sends, campaigns and workflow steps can reference by id.",
+      notFor:
+        "A one-off email. plunk_send_transactional takes an inline subject and body directly, with no template needed.",
+      returns:
+        "The created template including its id.",
+      useWhen:
+        "The same email will be sent more than once, or a workflow step needs something to point at.",
+    }),
     schema: Create,
     handler: (args, plunk) => plunk.post("/templates", args),
   },
   {
     name: "plunk_update_template",
-    description: "Update fields on a template.",
+    title: "Update template",
+    description: describe({
+      purpose:
+        "Change fields on an existing template. Only the fields supplied are modified.",
+      notFor:
+        "Creating a variant while keeping the original — duplicate it first with plunk_duplicate_template, then edit the copy.",
+      returns:
+        "The updated template.",
+      useWhen:
+        "Editing copy in place, where every campaign and workflow referencing this template should pick up the change.",
+      note:
+        "Live campaigns and workflows referencing this template will use the new content on their next send.",
+    }),
     schema: Update,
     handler: ({ id, ...body }, plunk) => plunk.patch(`/templates/${enc(id)}`, body),
   },
   {
     name: "plunk_delete_template",
-    description: "Delete a template. Fails if referenced by a campaign or workflow.",
+    title: "Delete template",
+    description: describe({
+      purpose:
+        "Permanently delete one template.",
+      notFor:
+        "Clearing out many at once — plunk_bulk_delete_templates handles up to 1000 in a single atomic call.",
+      returns:
+        "Confirmation of the deletion.",
+      useWhen:
+        "A template is genuinely unwanted. Check plunk_get_template_usage first; the call fails if a campaign or workflow still references it.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.delete(`/templates/${enc(id)}`),
   },
   {
     name: "plunk_duplicate_template",
-    description: "Duplicate a template.",
+    title: "Duplicate template",
+    description: describe({
+      purpose:
+        "Copy a template, body and all, into a new independent template.",
+      notFor:
+        "Editing the original, which is plunk_update_template.",
+      returns:
+        "The new copy including its own id.",
+      useWhen:
+        "Building a variant of something that works, without risking the version already in use.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/templates/${enc(id)}/duplicate`),
   },
   {
     name: "plunk_bulk_delete_templates",
-    description: "Delete up to 1000 templates in a single atomic call (Plunk v0.12+). Fails atomically if any template is still referenced.",
+    title: "Bulk delete templates",
+    description: describe({
+      purpose:
+        "Permanently delete up to 1000 templates in one atomic call.",
+      notFor:
+        "A single template — plunk_delete_template is clearer and its failure message is more specific.",
+      returns:
+        "The outcome of the batch.",
+      useWhen:
+        "Clearing out many templates at once, typically after an audit.",
+      note:
+        "Requires Plunk v0.12+. Atomic: if any template in the batch is still referenced by a campaign or workflow, none are deleted. Asks for confirmation before running.",
+    }),
     schema: BulkDelete,
     handler: (args, plunk) => plunk.post(`/templates/bulk-update`, { ...args, delete: true }),
   },
   {
     name: "plunk_get_template_usage",
-    description: "Show where a template is used (campaigns, workflows).",
+    title: "Template usage",
+    description: describe({
+      purpose:
+        "List the campaigns and workflows that reference a template.",
+      notFor:
+        "Delivery numbers. This reports references, not opens or clicks — those are plunk_get_campaign_stats.",
+      returns:
+        "The campaigns and workflows pointing at this template.",
+      useWhen:
+        "Before deleting or editing a template, to see what a change would affect.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.get(`/templates/${enc(id)}/usage`),
   },

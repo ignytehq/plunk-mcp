@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ToolDef } from "../types.js";
+import { describe } from "../describe.js";
 import { enc } from "../types.js";
 
 const Id = z.object({ id: z.string().describe("Workflow UUID") });
@@ -90,109 +91,305 @@ const ExecutionRef = z.object({
 export const workflowTools: ToolDef[] = [
   {
     name: "plunk_list_workflows",
-    description: "List all workflows.",
+    title: "List workflows",
+    description: describe({
+      purpose:
+        "List automation workflows with their names, triggers and enabled state.",
+      notFor:
+        "What is currently running inside one — that is plunk_list_workflow_executions.",
+      returns:
+        "All workflows with ids, triggers and status.",
+      useWhen:
+        "You need a workflow id, or the user asks what automations exist and which are live.",
+    }),
     schema: z.object({}),
     handler: (_args, plunk) => plunk.get("/workflows"),
   },
   {
     name: "plunk_list_workflow_fields",
-    description: "List filter fields available for use in workflow conditions.",
+    title: "List workflow fields",
+    description: describe({
+      purpose:
+        "List the fields available to workflow conditions and template interpolation.",
+      notFor:
+        "Contact custom fields in general, which is plunk_list_contact_fields.",
+      returns:
+        "The field names usable inside workflow steps and conditions.",
+      useWhen:
+        "Before writing a workflow condition or a step that interpolates values, so the reference resolves.",
+    }),
     schema: z.object({}),
     handler: (_args, plunk) => plunk.get("/workflows/fields"),
   },
   {
     name: "plunk_get_workflow",
-    description: "Get a workflow (with its steps and transitions) by UUID.",
+    title: "Get workflow",
+    description: describe({
+      purpose:
+        "Fetch one workflow in full: its trigger, every step, and the transitions connecting them.",
+      notFor:
+        "Its run history, which is plunk_list_workflow_executions.",
+      returns:
+        "The complete workflow graph.",
+      useWhen:
+        "Always, before editing a workflow. Steps and transitions reference each other by id, and you need the current graph to change it safely.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.get(`/workflows/${enc(id)}`),
   },
   {
     name: "plunk_create_workflow",
-    description: "Create a new workflow that triggers on the given event name. Add steps and transitions afterwards.",
+    title: "Create workflow",
+    description: describe({
+      purpose:
+        "Create a workflow with its trigger. Steps and transitions are added afterwards.",
+      notFor:
+        "A finished automation in one call. A usable workflow needs plunk_add_workflow_step and plunk_add_workflow_transition after this.",
+      returns:
+        "The created workflow including its id.",
+      useWhen:
+        "Starting a new automation. Create it, add steps, connect them, then enable it.",
+    }),
     schema: Create,
     handler: (args, plunk) => plunk.post("/workflows", args),
   },
   {
     name: "plunk_update_workflow",
-    description: "Update workflow metadata or trigger config.",
+    title: "Update workflow",
+    description: describe({
+      purpose:
+        "Change a workflow's name, trigger or enabled state.",
+      notFor:
+        "Changing what the workflow does — that is plunk_update_workflow_step and the transition tools.",
+      returns:
+        "The updated workflow.",
+      useWhen:
+        "Enabling or disabling an automation, or changing what sets it off.",
+      note:
+        "Enabling a workflow makes it live: matching contacts begin entering it, and steps that send mail will send.",
+    }),
     schema: Update,
     handler: ({ id, ...body }, plunk) => plunk.patch(`/workflows/${enc(id)}`, body),
   },
   {
     name: "plunk_delete_workflow",
-    description: "Delete a workflow.",
+    title: "Delete workflow",
+    description: describe({
+      purpose:
+        "Permanently delete a workflow, its steps and its execution history.",
+      notFor:
+        "Stopping it temporarily — set enabled to false via plunk_update_workflow, which is reversible.",
+      returns:
+        "Confirmation of the deletion.",
+      useWhen:
+        "An automation is genuinely retired. Contacts partway through it are dropped.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.delete(`/workflows/${enc(id)}`),
   },
   {
     name: "plunk_duplicate_workflow",
-    description: "Duplicate a workflow. The copy is always created disabled with no execution state.",
+    title: "Duplicate workflow",
+    description: describe({
+      purpose:
+        "Copy a workflow with all its steps and transitions into a new one.",
+      notFor:
+        "Editing the original, which is plunk_update_workflow.",
+      returns:
+        "The new copy including its own id.",
+      useWhen:
+        "Reworking an automation without disturbing the one currently running.",
+      note:
+        "Requires Plunk v0.11+. The copy is created disabled and with no execution state, so it cannot start sending by accident.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/workflows/${enc(id)}/duplicate`),
   },
   {
     name: "plunk_bulk_delete_workflows",
-    description: "Delete up to 1000 workflows in a single atomic call (Plunk v0.12+). Ownership check, active-execution guard, and delete run in one Prisma transaction — no partial deletes.",
+    title: "Bulk delete workflows",
+    description: describe({
+      purpose:
+        "Permanently delete up to 1000 workflows, including their execution histories.",
+      notFor:
+        "A single workflow, which is plunk_delete_workflow.",
+      returns:
+        "The outcome of the batch.",
+      useWhen:
+        "Clearing out abandoned automations.",
+      note:
+        "Requires Plunk v0.12+. Asks for confirmation before running.",
+    }),
     schema: BulkDelete,
     handler: (args, plunk) => plunk.post(`/workflows/bulk-update`, { ...args, delete: true }),
   },
   {
     name: "plunk_add_workflow_step",
-    description: "Add a step to a workflow. Step types: EMAIL, DELAY, WAIT_FOR_EVENT, CONDITION, WEBHOOK, UPDATE_CONTACT.",
+    title: "Add workflow step",
+    description: describe({
+      purpose:
+        "Add a step to a workflow — send an email, wait, branch on a condition, call a webhook, or update the contact.",
+      notFor:
+        "Connecting steps to each other. A step added here is orphaned until plunk_add_workflow_transition wires it in.",
+      returns:
+        "The created step including its id, needed for transitions.",
+      useWhen:
+        "Building out what an automation does, one step at a time.",
+      note:
+        "DELAY is capped at 365 days. WEBHOOK url, headers and body interpolate template variables on v0.12+. UPDATE_CONTACT accepts subscriptionAction to change subscription state as part of the step.",
+    }),
     schema: AddStep,
     handler: ({ id, ...body }, plunk) => plunk.post(`/workflows/${enc(id)}/steps`, body),
   },
   {
     name: "plunk_update_workflow_step",
-    description: "Update a workflow step.",
+    title: "Update workflow step",
+    description: describe({
+      purpose:
+        "Change an existing step's configuration or position.",
+      notFor:
+        "Changing which step follows which — that is the transition tools.",
+      returns:
+        "The updated step.",
+      useWhen:
+        "Adjusting a delay, swapping the template a send step uses, or fixing a condition.",
+      note:
+        "Editing a step in an enabled workflow affects contacts already partway through it.",
+    }),
     schema: UpdateStep,
     handler: ({ id, stepId, ...body }, plunk) => plunk.patch(`/workflows/${enc(id)}/steps/${enc(stepId)}`, body),
   },
   {
     name: "plunk_delete_workflow_step",
-    description: "Delete a workflow step.",
+    title: "Delete workflow step",
+    description: describe({
+      purpose:
+        "Remove one step from a workflow.",
+      notFor:
+        "Deleting the whole workflow, which is plunk_delete_workflow.",
+      returns:
+        "Confirmation of the deletion.",
+      useWhen:
+        "Removing a step from the graph.",
+      note:
+        "Transitions into and out of this step are left dangling. Fetch the workflow with plunk_get_workflow afterwards and reconnect the graph, or contacts will stall where the step used to be.",
+    }),
     schema: StepRef,
     handler: ({ id, stepId }, plunk) => plunk.delete(`/workflows/${enc(id)}/steps/${enc(stepId)}`),
   },
   {
     name: "plunk_add_workflow_transition",
-    description: "Connect two steps in a workflow.",
+    title: "Connect workflow steps",
+    description: describe({
+      purpose:
+        "Connect one step to another, defining what happens next and under which condition.",
+      notFor:
+        "Creating the steps themselves, which is plunk_add_workflow_step. Both ends must exist first.",
+      returns:
+        "The created transition including its id.",
+      useWhen:
+        "Wiring a newly added step into the workflow, or branching on a condition.",
+    }),
     schema: AddTransition,
     handler: ({ id, ...body }, plunk) => plunk.post(`/workflows/${enc(id)}/transitions`, body),
   },
   {
     name: "plunk_delete_workflow_transition",
-    description: "Remove a transition between steps.",
+    title: "Disconnect workflow steps",
+    description: describe({
+      purpose:
+        "Remove a connection between two steps.",
+      notFor:
+        "Deleting either step, which is plunk_delete_workflow_step.",
+      returns:
+        "Confirmation of the deletion.",
+      useWhen:
+        "Rerouting a workflow. Removing a transition can strand the steps downstream of it, so check the graph afterwards.",
+    }),
     schema: TransitionRef,
     handler: ({ id, transitionId }, plunk) => plunk.delete(`/workflows/${enc(id)}/transitions/${enc(transitionId)}`),
   },
   {
     name: "plunk_start_workflow_execution",
-    description: "Manually start a workflow execution for a specific contact.",
+    title: "Start workflow for a contact",
+    description: describe({
+      purpose:
+        "Put one contact into a workflow immediately, without waiting for its trigger to fire.",
+      notFor:
+        "Testing what a workflow does. This is a real run against a real contact, and steps that send mail will send it.",
+      returns:
+        "The created execution including its id.",
+      useWhen:
+        "A contact should go through an automation that its trigger would not catch.",
+      note:
+        "Irreversible once mail goes out. Cancel with plunk_cancel_workflow_execution, which only stops steps that have not run yet.",
+    }),
     schema: StartExecution,
     handler: ({ id, ...body }, plunk) => plunk.post(`/workflows/${enc(id)}/executions`, body),
   },
   {
     name: "plunk_list_workflow_executions",
-    description: "List executions of a workflow.",
+    title: "List workflow runs",
+    description: describe({
+      purpose:
+        "List runs of a workflow: which contacts are in it, where they have reached, and which have finished.",
+      notFor:
+        "The workflow's definition, which is plunk_get_workflow.",
+      returns:
+        "Executions with their contacts, states and current steps.",
+      useWhen:
+        "Checking whether an automation is working, or how many people are partway through it.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.get(`/workflows/${enc(id)}/executions`),
   },
   {
     name: "plunk_get_workflow_execution",
-    description: "Get details of a single workflow execution.",
+    title: "Get workflow run",
+    description: describe({
+      purpose:
+        "Fetch one execution in detail: the steps taken, the current position and what is scheduled next.",
+      notFor:
+        "A list of runs, which is plunk_list_workflow_executions.",
+      returns:
+        "The full execution record.",
+      useWhen:
+        "Working out why one specific contact is stuck, or what they have already been sent.",
+    }),
     schema: ExecutionRef,
     handler: ({ id, executionId }, plunk) => plunk.get(`/workflows/${enc(id)}/executions/${enc(executionId)}`),
   },
   {
     name: "plunk_cancel_workflow_execution",
-    description: "Cancel a single in-flight workflow execution.",
+    title: "Cancel workflow run",
+    description: describe({
+      purpose:
+        "Stop one contact's run of a workflow. Mail already sent cannot be recalled.",
+      notFor:
+        "Stopping the workflow for everyone, which is plunk_cancel_all_workflow_executions, or disabling it via plunk_update_workflow.",
+      returns:
+        "Confirmation of the cancellation.",
+      useWhen:
+        "One contact should not continue — they replied, unsubscribed, or entered by mistake.",
+    }),
     schema: ExecutionRef,
     handler: ({ id, executionId }, plunk) => plunk.delete(`/workflows/${enc(id)}/executions/${enc(executionId)}`),
   },
   {
     name: "plunk_cancel_all_workflow_executions",
-    description: "Cancel ALL in-flight executions of a workflow.",
+    title: "Cancel all workflow runs",
+    description: describe({
+      purpose:
+        "Stop every in-flight run of a workflow at once.",
+      notFor:
+        "Preventing new entries. Disable the workflow with plunk_update_workflow, or contacts will keep entering after this.",
+      returns:
+        "The number of executions cancelled.",
+      useWhen:
+        "An automation is misbehaving and everyone in it should stop where they are.",
+      note:
+        "Contacts stop mid-flow and scheduled steps do not run. Asks for confirmation before running.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/workflows/${enc(id)}/executions/cancel-all`),
   },

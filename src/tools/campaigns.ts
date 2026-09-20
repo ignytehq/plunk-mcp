@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ToolDef } from "../types.js";
+import { describe } from "../describe.js";
 import { enc } from "../types.js";
 
 const Id = z.object({ id: z.string().describe("Campaign UUID") });
@@ -69,7 +70,17 @@ const ListQuery = z.object({
 export const campaignTools: ToolDef[] = [
   {
     name: "plunk_list_campaigns",
-    description: "List campaigns with optional status filter and pagination.",
+    title: "List campaigns",
+    description: describe({
+      purpose:
+        "List campaigns with their status — draft, scheduled, sending or sent.",
+      notFor:
+        "Performance figures. This tells you a campaign exists and what state it is in; plunk_get_campaign_stats tells you how it did.",
+      returns:
+        "A page of campaigns with ids, names, subjects and statuses.",
+      useWhen:
+        "You need a campaign id, or the user asks what campaigns exist or what is scheduled.",
+    }),
     schema: ListQuery,
     handler: (args, plunk) => {
       const qs = new URLSearchParams();
@@ -80,61 +91,169 @@ export const campaignTools: ToolDef[] = [
   },
   {
     name: "plunk_get_campaign",
-    description: "Get a campaign by UUID.",
+    title: "Get campaign",
+    description: describe({
+      purpose:
+        "Fetch one campaign in full: subject, body, sender, audience configuration and status.",
+      notFor:
+        "How it performed after sending — that is plunk_get_campaign_stats.",
+      returns:
+        "The complete campaign record, including its audience configuration.",
+      useWhen:
+        "Reviewing a draft before sending, or checking who a campaign is configured to reach.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.get(`/campaigns/${enc(id)}`),
   },
   {
     name: "plunk_create_campaign",
-    description: "Create a new campaign (status: DRAFT).",
+    title: "Create campaign",
+    description: describe({
+      purpose:
+        "Create a campaign as a draft. It is never sent by this call.",
+      notFor:
+        "A one-off message to specific people — that is plunk_send_transactional. A campaign targets an audience.",
+      returns:
+        "The created draft including its id.",
+      useWhen:
+        "Composing a newsletter or announcement for a list, segment or filtered audience.",
+      note:
+        "audienceType ALL reaches every subscribed contact; SEGMENT needs segmentId; FILTERED takes an inline audienceCondition. Sending is a separate, confirmed step.",
+    }),
     schema: Create,
     handler: (args, plunk) => plunk.post("/campaigns", args),
   },
   {
     name: "plunk_update_campaign",
-    description: "Replace a campaign's editable fields.",
+    title: "Update campaign",
+    description: describe({
+      purpose:
+        "Replace a draft campaign's fields — subject, body, sender or audience.",
+      notFor:
+        "A campaign that has already gone out. Sent mail cannot be edited; duplicate it instead with plunk_duplicate_campaign.",
+      returns:
+        "The updated campaign.",
+      useWhen:
+        "Revising a draft before it is sent.",
+    }),
     schema: Update,
     handler: ({ id, ...body }, plunk) => plunk.put(`/campaigns/${enc(id)}`, body),
   },
   {
     name: "plunk_delete_campaign",
-    description: "Delete a campaign.",
+    title: "Delete campaign",
+    description: describe({
+      purpose:
+        "Permanently delete one campaign and its record.",
+      notFor:
+        "Stopping a campaign that is scheduled or in flight — use plunk_cancel_campaign, which halts the send and keeps the history.",
+      returns:
+        "Confirmation of the deletion.",
+      useWhen:
+        "A draft is genuinely unwanted. Deleting a sent campaign also discards its performance history.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.delete(`/campaigns/${enc(id)}`),
   },
   {
     name: "plunk_duplicate_campaign",
-    description: "Duplicate a campaign as a new DRAFT.",
+    title: "Duplicate campaign",
+    description: describe({
+      purpose:
+        "Copy a campaign into a new draft, content and audience settings included.",
+      notFor:
+        "Sending the same campaign again to the same people — that is usually not what is wanted, and the copy is a fresh draft either way.",
+      returns:
+        "The new draft including its own id.",
+      useWhen:
+        "Basing a new send on one that worked, or recovering an editable version of something already sent.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/campaigns/${enc(id)}/duplicate`),
   },
   {
     name: "plunk_bulk_delete_campaigns",
-    description: "Delete up to 1000 draft campaigns in a single atomic call (Plunk v0.12+). Only draft campaigns are eligible; ownership + draft check + delete run in one Prisma transaction.",
+    title: "Bulk delete campaigns",
+    description: describe({
+      purpose:
+        "Permanently delete up to 1000 draft campaigns in one atomic call.",
+      notFor:
+        "A single campaign (plunk_delete_campaign), or stopping a send (plunk_cancel_campaign).",
+      returns:
+        "The outcome of the batch.",
+      useWhen:
+        "Clearing out accumulated drafts.",
+      note:
+        "Requires Plunk v0.12+. Only draft campaigns can be bulk-deleted. Asks for confirmation before running.",
+    }),
     schema: BulkDelete,
     handler: (args, plunk) => plunk.post(`/campaigns/bulk-update`, { ...args, delete: true }),
   },
   {
     name: "plunk_send_campaign",
-    description: "Send (or schedule) a campaign.",
+    title: "Send campaign",
+    description: describe({
+      purpose:
+        "Send a campaign to its configured audience, immediately or at a scheduled time.",
+      notFor:
+        "Checking how it will look — plunk_test_campaign sends one copy to a project member without touching the audience.",
+      returns:
+        "Confirmation that the send has started or been scheduled.",
+      useWhen:
+        "The draft is final, the audience is right, and the mail should actually go out.",
+      note:
+        "Irreversible once sending begins. Asks for confirmation first, stating the real recipient count. Send a test first if the content has not been seen.",
+    }),
     schema: Send,
     handler: ({ id, ...body }, plunk) => plunk.post(`/campaigns/${enc(id)}/send`, body),
   },
   {
     name: "plunk_cancel_campaign",
-    description: "Cancel a scheduled or in-progress campaign.",
+    title: "Cancel campaign",
+    description: describe({
+      purpose:
+        "Stop a scheduled or in-flight campaign. Mail already delivered cannot be recalled.",
+      notFor:
+        "Removing the campaign entirely, which is plunk_delete_campaign.",
+      returns:
+        "Confirmation of the cancellation.",
+      useWhen:
+        "A send was started in error, or a scheduled send should no longer happen.",
+      note:
+        "Cancelling stops remaining recipients only. On Plunk v0.15+ a cancelled campaign becomes an editable draft again.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/campaigns/${enc(id)}/cancel`),
   },
   {
     name: "plunk_test_campaign",
-    description: "Send a test version of the campaign to a single address.",
+    title: "Test campaign",
+    description: describe({
+      purpose:
+        "Send one copy of a campaign to a project member, so the rendered result can be checked.",
+      notFor:
+        "The real send, which is plunk_send_campaign. This reaches one mailbox, not the audience.",
+      returns:
+        "Confirmation that the test was sent.",
+      useWhen:
+        "Always, before plunk_send_campaign, when nobody has seen the rendered email yet.",
+    }),
     schema: Test,
     handler: ({ id, ...body }, plunk) => plunk.post(`/campaigns/${enc(id)}/test`, body),
   },
   {
     name: "plunk_get_campaign_stats",
-    description: "Get send/open/click/bounce stats for a campaign.",
+    title: "Campaign stats",
+    description: describe({
+      purpose:
+        "Delivery and engagement figures for one campaign: sends, opens, clicks, bounces and complaints.",
+      notFor:
+        "A campaign's content or audience settings (plunk_get_campaign), or a comparison across campaigns (plunk_get_top_campaigns).",
+      returns:
+        "Counts and rates for this campaign.",
+      useWhen:
+        "The user asks how a specific campaign performed.",
+    }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.get(`/campaigns/${enc(id)}/stats`),
   },

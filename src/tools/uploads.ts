@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ToolDef } from "../types.js";
+import { describe } from "../describe.js";
 
 const UploadImage = z.object({
   filename: z.string(),
@@ -10,7 +11,17 @@ const UploadImage = z.object({
 export const uploadTools: ToolDef[] = [
   {
     name: "plunk_upload_image",
-    description: "Upload an image (e.g. for use in templates or campaigns). Pass the file as base64. Note: the underlying endpoint is multipart; this tool sends a JSON shim — if your Plunk version requires multipart, use the dashboard upload flow.",
+    title: "Upload image",
+    description: describe({
+      purpose:
+        "Upload an image to Plunk's storage and get back a URL usable in template and campaign HTML.",
+      notFor:
+        "File attachments on an email — those go inline as base64 in plunk_send_transactional's attachments field.",
+      returns:
+        "The hosted URL of the uploaded image.",
+      useWhen:
+        "A template or campaign body needs an image that is not already hosted somewhere public.",
+    }),
     schema: UploadImage,
     handler: (args, plunk) => plunk.post("/uploads/image", args),
   },

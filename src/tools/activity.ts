@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ToolDef } from "../types.js";
+import { describe } from "../describe.js";
 
 const ActivityQuery = z.object({
   type: z.string().optional().describe("Filter by activity type (e.g. 'email.sent', 'email.opened')."),
@@ -10,7 +11,17 @@ const ActivityQuery = z.object({
 export const activityTools: ToolDef[] = [
   {
     name: "plunk_get_activity",
-    description: "Recent activity feed (sends, opens, clicks, bounces, etc.).",
+    title: "Activity feed",
+    description: describe({
+      purpose:
+        "Read the project activity feed: sends, opens, clicks, bounces and complaints as they happened, newest first.",
+      notFor:
+        "Aggregate numbers. For totals use plunk_get_activity_stats; for one campaign's performance use plunk_get_campaign_stats.",
+      returns:
+        "A page of individual activity records.",
+      useWhen:
+        "Investigating what actually happened to a specific contact or in a specific window, rather than how much happened overall.",
+    }),
     schema: ActivityQuery,
     handler: (args, plunk) => {
       const qs = new URLSearchParams();
@@ -21,25 +32,65 @@ export const activityTools: ToolDef[] = [
   },
   {
     name: "plunk_get_activity_stats",
-    description: "Aggregated activity counts (sends, opens, etc.).",
+    title: "Activity totals",
+    description: describe({
+      purpose:
+        "Aggregate counts across the activity feed — totals per activity type for the project.",
+      notFor:
+        "Per-campaign performance (plunk_get_campaign_stats) or a movement over time (plunk_get_analytics_timeseries).",
+      returns:
+        "Totals by activity type.",
+      useWhen:
+        "The user wants project-wide numbers rather than individual events.",
+    }),
     schema: z.object({}),
     handler: (_args, plunk) => plunk.get("/activity/stats"),
   },
   {
     name: "plunk_get_recent_activity_count",
-    description: "Quick count of activity events in a recent window.",
+    title: "Recent activity count",
+    description: describe({
+      purpose:
+        "A single cached number: how much activity the project has seen recently.",
+      notFor:
+        "Anything you intend to break down. It is one figure, cached for speed, with no dimensions to slice.",
+      returns:
+        "One count.",
+      useWhen:
+        "Answering whether anything is happening at all, cheaply, before deciding what to look at properly.",
+    }),
     schema: z.object({}),
     handler: (_args, plunk) => plunk.get("/activity/recent-count"),
   },
   {
     name: "plunk_list_activity_types",
-    description: "List the activity event types this project has recorded.",
+    title: "List activity types",
+    description: describe({
+      purpose:
+        "List the activity types this Plunk instance records, which are the valid filter values for the activity feed.",
+      notFor:
+        "Event names you track yourself — those are plunk_list_event_names. These are delivery-level types like open and bounce.",
+      returns:
+        "The available activity type identifiers.",
+      useWhen:
+        "Before filtering plunk_get_activity, so the filter uses a type this instance actually records.",
+    }),
     schema: z.object({}),
     handler: (_args, plunk) => plunk.get("/activity/types"),
   },
   {
     name: "plunk_list_upcoming_sends",
-    description: "List campaigns scheduled to send in the future.",
+    title: "Upcoming sends",
+    description: describe({
+      purpose:
+        "List mail that is scheduled but has not gone out yet, across campaigns and workflows.",
+      notFor:
+        "What has already been sent, which is plunk_get_activity.",
+      returns:
+        "Scheduled sends with their times.",
+      useWhen:
+        "Checking what is about to go out — worth doing before sending anything else, and before cancelling a campaign.",
+    }),
     schema: z.object({}),
     handler: (_args, plunk) => plunk.get("/activity/upcoming"),
   },

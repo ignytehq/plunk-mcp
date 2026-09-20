@@ -59,9 +59,19 @@ Migrated to the v2 MCP SDK, plus a safety model and a long-standing default-URL 
 - Startup validation: a `pk_*` key in the secret slot, a non-`pk_*` public key, or a non-absolute API
   URL now exit with an explanation instead of letting every tool call 401.
 
+### Changed
+- **Rewrote all 88 tool descriptions** into a consistent structure — Purpose / Not for / Returns /
+  Use when / Note — and gave every tool a short `title`. The `Not for` section is the point: with 88
+  tools the failure mode is a model picking the wrong one of four that sound alike, so every tool now
+  names the sibling a caller probably wanted instead. Destructive tools point at their safer
+  counterpart (`plunk_delete_contact` → `plunk_unsubscribe_contact`, `plunk_send_campaign` →
+  `plunk_test_campaign`). Built with a `describe()` helper so the shape cannot drift, and the
+  cross-references are verified by tests — a description can never name a tool that does not exist.
+
 ### Internal
-- Added a test suite (vitest, `npm test`): 56 tests over annotation invariants, schema regressions,
-  confirmation builders, and protocol-level integration against the real binary over stdio. No test
+- Added a test suite (vitest, `npm test`): 68 tests over annotation invariants, schema regressions,
+  description structure and cross-reference integrity, confirmation builders, and protocol-level
+  integration against the real binary over stdio. No test
   contacts a live Plunk instance. Each area was chosen to cover a regression that occurred during
   development, and the suite was mutation-checked — deliberately reintroducing each bug fails it.
 
