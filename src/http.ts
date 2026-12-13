@@ -7,7 +7,9 @@ import {
   type AuthInfo,
   type McpServerFactory,
 } from "@modelcontextprotocol/server";
+import type { JWTVerifyGetKey } from "jose";
 import type { HttpConfig } from "./config.js";
+import { challenge, metadataPaths, protectedResourceMetadata, providerKeys, verifyAccessToken } from "./oauth.js";
 
 /**
  * Streamable HTTP, stateless: every request is served by a fresh server
@@ -33,22 +35,44 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 
 /**
- * Who is calling, or the response that turns them away. With no token
- * configured there is nothing to check: config refuses to start that way on
- * anything but loopback, unless a proxy in front is declared to check instead.
+ * Who is calling, or the response that turns them away. A static token and
+ * sign-in can both be configured: the token for scripts and self-hosted
+ * front-ends, sign-in for assistants that connect by URL. With neither there
+ * is nothing to check: config refuses to start that way on anything but
+ * loopback, unless a proxy in front is declared to check instead.
  */
-function authenticate(request: Request, cfg: HttpConfig): AuthInfo | Response | undefined {
-  if (!cfg.bearerToken) return undefined;
-  const header = request.headers.get("authorization") ?? "";
-  const match = /^Bearer\s+(.+)$/i.exec(header);
-  if (!match || !sameToken(match[1].trim(), cfg.bearerToken)) {
-    return json(
-      401,
-      { error: "invalid_token", error_description: "A valid bearer token is required." },
-      { "www-authenticate": 'Bearer error="invalid_token"' },
-    );
+async function authenticate(
+  request: Request,
+  cfg: HttpConfig,
+  keys: JWTVerifyGetKey | undefined,
+): Promise<AuthInfo | Response | undefined> {
+  if (!cfg.bearerToken && !cfg.oauth) return undefined;
+  const match = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") ?? "");
+  const token = match?.[1].trim();
+
+  if (token && cfg.bearerToken && sameToken(token, cfg.bearerToken)) {
+    return { token, clientId: "bearer", scopes: [] };
   }
-  return { token: match[1].trim(), clientId: "bearer", scopes: [] };
+
+  if (cfg.oauth && keys) {
+    if (!token) {
+      return json(401, { error: "invalid_token", error_description: "Sign in to use this server." }, {
+        "www-authenticate": challenge(cfg.oauth),
+      });
+    }
+    const result = await verifyAccessToken(token, cfg.oauth, keys);
+    if ("status" in result) {
+      console.error(`plunk-mcp: refused a token: ${result.reason}`);
+      return json(result.status, { error: result.error }, { "www-authenticate": challenge(cfg.oauth, result.error) });
+    }
+    return result;
+  }
+
+  return json(
+    401,
+    { error: "invalid_token", error_description: "A valid bearer token is required." },
+    { "www-authenticate": 'Bearer error="invalid_token"' },
+  );
 }
 
 /**
@@ -106,7 +130,12 @@ async function sendWebResponse(response: Response, res: ServerResponse): Promise
 
 export type RunningHttp = { server: Server; url: string; close: () => Promise<void> };
 
-export async function serveHttp(cfg: HttpConfig, factory: McpServerFactory): Promise<RunningHttp> {
+export async function serveHttp(
+  cfg: HttpConfig,
+  factory: McpServerFactory,
+  keys: JWTVerifyGetKey | undefined = cfg.oauth ? providerKeys(cfg.oauth.issuer) : undefined,
+): Promise<RunningHttp> {
+  const metadataAt = new Set(cfg.oauth ? metadataPaths(cfg.oauth) : []);
   const mcp = createMcpHandler(factory, {
     onerror: (err) => console.error(`plunk-mcp: ${err.message}`),
   });
@@ -117,6 +146,13 @@ export async function serveHttp(cfg: HttpConfig, factory: McpServerFactory): Pro
     // Unauthenticated and outside the MCP path: for container health checks.
     if (url.pathname === "/healthz" && request.method === "GET") {
       return new Response("ok\n", { headers: { "content-type": "text/plain" } });
+    }
+    // Public by design: it only says where to sign in.
+    if (cfg.oauth && metadataAt.has(url.pathname) && request.method === "GET") {
+      return json(200, protectedResourceMetadata(cfg.oauth), {
+        "access-control-allow-origin": "*",
+        "cache-control": "max-age=3600",
+      });
     }
     if (url.pathname !== cfg.path) {
       return json(404, { error: "not_found" });
@@ -132,7 +168,7 @@ export async function serveHttp(cfg: HttpConfig, factory: McpServerFactory): Pro
       return json(413, { error: "payload_too_large" });
     }
 
-    const auth = authenticate(request, cfg);
+    const auth = await authenticate(request, cfg, keys);
     if (auth instanceof Response) return auth;
     return mcp.fetch(request, { authInfo: auth });
   };

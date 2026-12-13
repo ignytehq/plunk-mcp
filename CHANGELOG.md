@@ -15,6 +15,11 @@ on 2.x (`@ignytehq/plunk-mcp@2`) for those.
 - **Streamable HTTP**, with `--http` or `PLUNK_MCP_TRANSPORT=http`: stateless, both protocol eras,
   `/healthz`, optional bearer token, Host and Origin checks. Refuses to listen beyond loopback
   without authentication.
+- **Sign-in through any OAuth / OpenID Connect provider** (Pocket-ID, Authentik, Keycloak…) for
+  HTTP: checks the access token's signature, issuer, expiry and audience (RFC 8707), required
+  scopes, and an allowlist of users and optionally clients. Publishes protected-resource metadata
+  (RFC 9728) and answers with a `WWW-Authenticate` challenge, so Claude, ChatGPT and other
+  assistants find the provider on their own.
 - **Signed confirmations.** On the 2026-07-28 protocol the confirmation prompt carries an
   HMAC-signed `requestState` bound to the tool, project, arguments and caller, and the answer is only
   accepted with it. Stdio gets this too. Over HTTP, 2025-era clients cannot answer a prompt, so gated

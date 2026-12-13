@@ -96,6 +96,8 @@ reverse proxy. Clients on the 2026-07-28 protocol and on the 2025 protocol are b
 **Authentication.** Anyone who reaches the port can act on every configured project, so the server
 refuses to listen beyond loopback (`PLUNK_MCP_HOST=0.0.0.0`) without one of:
 
+- **Sign-in through your identity provider** (below). This is what Claude, ChatGPT and other
+  assistants that connect by URL use.
 - `PLUNK_MCP_BEARER_TOKEN`: clients send `Authorization: Bearer <token>`. Fine for self-hosted
   model front-ends and scripts that let you set a header.
 - `PLUNK_MCP_AUTH_HANDLED_UPSTREAM=true`: you are stating that a proxy in front authenticates every
@@ -103,6 +105,40 @@ refuses to listen beyond loopback (`PLUNK_MCP_HOST=0.0.0.0`) without one of:
 
 Set `PLUNK_MCP_ALLOWED_HOSTS` to the public name the server answers to (e.g. `mcp.example.com`), so
 requests with any other Host header, and browser pages from other origins, are refused.
+
+### Sign-in through your identity provider
+
+Any OAuth 2.1 / OpenID Connect provider works: Pocket-ID, Authentik, Keycloak, Zitadel, Auth0. The
+assistant sends you to the provider to sign in, gets an access token issued for this server, and sends
+it with every request. This server only checks the token: signed by the provider, not expired, issued
+for this server's URL, and for a person you allowed.
+
+```bash
+PLUNK_MCP_TRANSPORT=http
+PLUNK_MCP_HOST=0.0.0.0
+PLUNK_MCP_OAUTH_ISSUER=https://id.example.com
+PLUNK_MCP_RESOURCE_URL=https://mcp.example.com/mcp
+PLUNK_MCP_OAUTH_SUBJECTS=<your user id at the provider>
+PLUNK_MCP_ALLOWED_HOSTS=mcp.example.com
+```
+
+The server publishes where to sign in at `/.well-known/oauth-protected-resource/mcp` (RFC 9728) and
+answers unsigned requests with a `401` pointing there, which is how assistants find the provider on
+their own. On the provider's side:
+
+- **The token's audience must be `PLUNK_MCP_RESOURCE_URL`.** Clients ask for it with the `resource`
+  parameter (RFC 8707). In Pocket-ID, create an API under *Administration → APIs* with that URL as its
+  identifier. In Keycloak, add an audience mapper. A token issued for any other app is refused.
+- **The client has to be known to the provider.** Claude and ChatGPT identify themselves with a
+  client ID metadata document (an https URL as the client ID). Pocket-ID supports these under
+  *Configuration → Features → Client ID metadata documents*; allow Claude's and ChatGPT's document
+  URLs there. Providers with dynamic client registration accept them that way instead.
+- **Choose who may use it.** `PLUNK_MCP_OAUTH_SUBJECTS` lists the user ids (`sub`) allowed in. The
+  server will not start without it, unless `PLUNK_MCP_OAUTH_ANY_USER=true` says every user the
+  provider signs in may act on these Plunk projects.
+
+Optional: `PLUNK_MCP_OAUTH_SCOPES` requires scopes on the token (and is advertised to clients), and
+`PLUNK_MCP_OAUTH_CLIENTS` limits which client IDs are accepted.
 
 **Confirmations over HTTP.** Clients on the 2026-07-28 protocol get the same confirmation prompt as
 over stdio. The question carries a signed token tied to the exact tool, project and arguments, so a
@@ -133,6 +169,13 @@ each tool call.
 | `PLUNK_MCP_BEARER_TOKEN` | no | — | A token of at least 32 characters that HTTP clients must send as `Authorization: Bearer`. |
 | `PLUNK_MCP_AUTH_HANDLED_UPSTREAM` | no | `false` | `true` states that a proxy in front authenticates every request, allowing a wide bind with no token. |
 | `PLUNK_MCP_ALLOWED_HOSTS` | no | local names on loopback | Comma-separated hostnames accepted in the Host header and in browser Origins. |
+| `PLUNK_MCP_OAUTH_ISSUER` | no | — | Your identity provider's issuer URL. Turns on sign-in. |
+| `PLUNK_MCP_RESOURCE_URL` | with sign-in | — | This server's public URL, e.g. `https://mcp.example.com/mcp`. Tokens must be issued for it. |
+| `PLUNK_MCP_OAUTH_SUBJECTS` | with sign-in | — | Comma-separated user ids (`sub`) allowed in. |
+| `PLUNK_MCP_OAUTH_ANY_USER` | no | `false` | `true` lets in every user the provider signs in, instead of a list. |
+| `PLUNK_MCP_OAUTH_SCOPES` | no | — | Scopes a token must carry, space- or comma-separated. |
+| `PLUNK_MCP_OAUTH_CLIENTS` | no | any | Client IDs accepted, comma-separated. |
+| `PLUNK_MCP_OAUTH_AUDIENCE` | no | the resource URL | What the token's `aud` must contain, for providers that cannot use the URL. |
 | `PLUNK_MCP_STATE_SECRET` | no | random per process | Key (32+ bytes) that signs confirmation prompts. Share it between copies behind a load balancer. |
 
 The flags `--read-only`, `--http` and `--api-url=<url>` do the same as their environment variables, and win over them.
@@ -150,7 +193,7 @@ environment, this server would silently talk to the wrong project rather than er
 integration tests point the server at an unroutable address, so a tool that gets past a gate fails at
 the socket, which is what proves it got past.
 
-Seven areas, chosen because each one covers a regression that actually happened during development:
+Eight areas, chosen because each one covers a regression that actually happened during development:
 
 - **Annotation invariants** — every tool classified, no orphan rows, the fail-closed default holds,
   and no tool whose verb implies a side effect is admitted to read-only mode.
@@ -164,6 +207,9 @@ Seven areas, chosen because each one covers a regression that actually happened 
   paging, domain calls without a project id, scheduled email.
 - **Configuration** — numbered keys, gaps, names, warnings for ignored or orphaned variables, and the
   HTTP settings.
+- **Sign-in** — the real binary against a stand-in identity provider: good tokens, and tokens for
+  another app, from another signer or issuer, expired, for the wrong person, short of a scope, or from
+  a client not on the list.
 - **HTTP** — the real binary over Streamable HTTP: both protocol eras, the signed confirmation
   round-trip across two separate requests, bearer tokens, Host and Origin checks, and refusing a
   wide bind without authentication.

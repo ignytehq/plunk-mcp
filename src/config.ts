@@ -40,6 +40,24 @@ export type HttpConfig = {
   bearerToken?: string;
   /** HMAC key for confirmation round-trips; random per process when unset. */
   stateSecret?: string;
+  /** Sign-in through an OAuth / OpenID Connect provider, when configured. */
+  oauth?: OAuthConfig;
+};
+
+export type OAuthConfig = {
+  /** The provider's issuer URL, exactly as its discovery document states it. */
+  issuer: string;
+  /** This server's public URL, the token's audience (RFC 8707) unless `audience` is set. */
+  resource: string;
+  /** What `aud` must contain. Defaults to `resource`. */
+  audience: string;
+  /** Scopes a token must carry, all of them. May be empty. */
+  scopes: string[];
+  /** Accepted `client_id`s. Empty: any client the provider issued a token to. */
+  clients: string[];
+  /** Accepted `sub`s. Empty only when anyUser is set. */
+  subjects: string[];
+  anyUser: boolean;
 };
 
 export type Config = {
@@ -114,14 +132,16 @@ function loadHttp(env: NodeJS.ProcessEnv, argv: string[], warnings: string[]): H
     throw new ConfigError("PLUNK_MCP_BEARER_TOKEN must be at least 32 characters. `openssl rand -hex 32` makes one.");
   }
 
+  const hasOAuth = Boolean(clean(env.PLUNK_MCP_OAUTH_ISSUER));
   // Anyone who can reach this port can act on every configured project. A
   // server on loopback is reachable only from this machine; anything wider
-  // needs a token, or an explicit statement that something in front checks.
-  if (!LOOPBACK.has(host) && !bearerToken && !isTruthy(env.PLUNK_MCP_AUTH_HANDLED_UPSTREAM)) {
+  // needs sign-in, a token, or an explicit statement that something in front checks.
+  if (!LOOPBACK.has(host) && !bearerToken && !hasOAuth && !isTruthy(env.PLUNK_MCP_AUTH_HANDLED_UPSTREAM)) {
     throw new ConfigError(
       `PLUNK_MCP_HOST is ${host}, which other machines can reach, and no authentication is set. ` +
-        `Set PLUNK_MCP_BEARER_TOKEN, or set PLUNK_MCP_AUTH_HANDLED_UPSTREAM=true if a proxy in front ` +
-        `of this server already authenticates every request.`,
+        `Set PLUNK_MCP_OAUTH_ISSUER (sign-in through your identity provider), PLUNK_MCP_BEARER_TOKEN, ` +
+        `or PLUNK_MCP_AUTH_HANDLED_UPSTREAM=true if a proxy in front of this server already ` +
+        `authenticates every request.`,
     );
   }
   if (!LOOPBACK.has(host) && allowedHosts.length === 0) {
@@ -130,12 +150,73 @@ function loadHttp(env: NodeJS.ProcessEnv, argv: string[], warnings: string[]): H
     );
   }
 
+  const oauth = loadOAuth(env, path);
+
   const stateSecret = clean(env.PLUNK_MCP_STATE_SECRET);
   if (stateSecret && Buffer.byteLength(stateSecret) < 32) {
     throw new ConfigError("PLUNK_MCP_STATE_SECRET must be at least 32 bytes. `openssl rand -hex 32` makes one.");
   }
 
-  return { host, port, path, allowedHosts, bearerToken, stateSecret };
+  return { host, port, path, allowedHosts, bearerToken, stateSecret, oauth };
+}
+
+const list = (v: string | undefined, sep = /[\s,]+/) => (clean(v) ?? "").split(sep).map((x) => x.trim()).filter(Boolean);
+
+function absoluteUrl(value: string, variable: string, allowHttpLoopback: boolean): URL {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new ConfigError(`${variable} must be an absolute URL, received "${value}".`);
+  }
+  const loopback = LOOPBACK.has(url.hostname) || url.hostname === "[::1]";
+  if (url.protocol !== "https:" && !(allowHttpLoopback && loopback && url.protocol === "http:")) {
+    throw new ConfigError(`${variable} must be an https URL, received "${value}".`);
+  }
+  return url;
+}
+
+function loadOAuth(env: NodeJS.ProcessEnv, path: string): OAuthConfig | undefined {
+  const issuer = clean(env.PLUNK_MCP_OAUTH_ISSUER);
+  if (!issuer) return undefined;
+  // http only for a provider on this machine, which is how the tests run one.
+  absoluteUrl(issuer, "PLUNK_MCP_OAUTH_ISSUER", true);
+
+  const resource = clean(env.PLUNK_MCP_RESOURCE_URL);
+  if (!resource) {
+    throw new ConfigError(
+      "PLUNK_MCP_RESOURCE_URL is required with PLUNK_MCP_OAUTH_ISSUER: the public URL clients connect to, " +
+        "e.g. https://mcp.example.com/mcp. Tokens must be issued for it.",
+    );
+  }
+  const resourceUrl = absoluteUrl(resource, "PLUNK_MCP_RESOURCE_URL", true);
+  if ((resourceUrl.pathname.replace(/\/+$/, "") || "/") !== path) {
+    throw new ConfigError(
+      `PLUNK_MCP_RESOURCE_URL ends in ${resourceUrl.pathname}, but the server is mounted at ${path}. ` +
+        `Set PLUNK_MCP_PATH to match, so clients find the sign-in details where they look for them.`,
+    );
+  }
+
+  const subjects = list(env.PLUNK_MCP_OAUTH_SUBJECTS);
+  const anyUser = isTruthy(env.PLUNK_MCP_OAUTH_ANY_USER);
+  // A provider usually has more users than this server should: family, other
+  // apps' accounts. Nobody gets in by default.
+  if (subjects.length === 0 && !anyUser) {
+    throw new ConfigError(
+      "Set PLUNK_MCP_OAUTH_SUBJECTS to the user id(s) (the token's `sub`) allowed to use this server, " +
+        "or PLUNK_MCP_OAUTH_ANY_USER=true if every user your provider signs in may act on these Plunk projects.",
+    );
+  }
+
+  return {
+    issuer,
+    resource,
+    audience: clean(env.PLUNK_MCP_OAUTH_AUDIENCE) ?? resource,
+    scopes: list(env.PLUNK_MCP_OAUTH_SCOPES),
+    clients: list(env.PLUNK_MCP_OAUTH_CLIENTS),
+    subjects,
+    anyUser,
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv, argv: string[]): Config {

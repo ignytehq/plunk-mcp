@@ -51,7 +51,11 @@ async function main() {
         statelessLegacy: ctx.era === "legacy",
       }),
     );
-    const auth = config.http.bearerToken ? "bearer token" : "no authentication here (handled upstream or loopback only)";
+    const methods = [
+      config.http.oauth ? `sign-in via ${config.http.oauth.issuer}` : "",
+      config.http.bearerToken ? "bearer token" : "",
+    ].filter(Boolean);
+    const auth = methods.length > 0 ? methods.join(" or ") : "no authentication here (handled upstream or loopback only)";
     console.error(`plunk-mcp ${VERSION} listening on ${running.url} — ${mode}${scope}; ${auth}`);
     const stop = () => void running.close().then(() => process.exit(0));
     process.once("SIGTERM", stop);
