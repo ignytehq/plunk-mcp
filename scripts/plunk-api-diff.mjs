@@ -5,6 +5,7 @@
 //   node scripts/plunk-api-diff.mjs                  # tested version -> latest release
 //   node scripts/plunk-api-diff.mjs v0.19.0 v0.20.0  # any two tags
 //   node scripts/plunk-api-diff.mjs --json ...       # machine-readable
+//   PLUNK_REPO=../plunk node scripts/...             # read tags from a local clone, no download
 //
 // It reads Plunk's source, not its docs: the @Controller/@Get/... decorators in
 // apps/api/src/controllers, the requirePermission() on each route, the zod
@@ -41,18 +42,30 @@ function ghHeaders() {
   return h;
 }
 
+const PARTS = ["apps/api/src/controllers", "packages/shared/src", "packages/db/prisma"];
+
 async function fetchTag(tag, cache) {
   const dir = join(cache, tag);
   if (existsSync(join(dir, "apps"))) return dir;
   mkdirSync(dir, { recursive: true });
+  // A local clone of useplunk/plunk (PLUNK_REPO) avoids the download.
+  const repo = process.env.PLUNK_REPO;
+  if (repo) {
+    try { sh("git", ["-C", repo, "rev-parse", "--verify", `refs/tags/${tag}`]); }
+    catch { sh("git", ["-C", repo, "fetch", "--quiet", "origin", "tag", tag]); }
+    const tar = join(cache, `${tag}.tar`);
+    sh("git", ["-C", repo, "archive", "--format=tar", "-o", tar, tag, ...PARTS]);
+    sh("tar", ["-xf", tar, "-C", dir]);
+    rmSync(tar);
+    return dir;
+  }
   const res = await fetch(`https://codeload.github.com/${REPO}/tar.gz/refs/tags/${tag}`, { headers: { "user-agent": "plunk-mcp-api-diff" } });
   if (!res.ok) throw new Error(`download ${tag}: HTTP ${res.status}`);
   const tgz = join(cache, `${tag}.tar.gz`);
   writeFileSync(tgz, Buffer.from(await res.arrayBuffer()));
   // Only the parts we read; --strip-components drops the "plunk-0.20.0/" prefix.
   const prefix = sh("tar", ["-tzf", tgz]).split("\n")[0].split("/")[0];
-  sh("tar", ["-xzf", tgz, "-C", dir, "--strip-components=1",
-    `${prefix}/apps/api/src/controllers`, `${prefix}/packages/shared/src`, `${prefix}/packages/db/prisma`]);
+  sh("tar", ["-xzf", tgz, "-C", dir, "--strip-components=1", ...PARTS.map(p => `${prefix}/${p}`)]);
   rmSync(tgz);
   return dir;
 }

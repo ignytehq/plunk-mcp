@@ -3,31 +3,39 @@
 Instructions for the weekly scheduled agent that keeps plunk-mcp in step with Plunk. People can
 follow them too. The rule throughout: **report and propose; never merge, tag, publish or release.**
 
+Use `gh api` (REST) for everything on GitHub. Claude Code cloud sessions block GraphQL, which
+`gh release`, `gh issue` and `gh pr` use.
+
 ## 1. Is there anything new?
 
 ```bash
-gh release view --repo useplunk/plunk --json tagName,isPrerelease,publishedAt
+gh api repos/useplunk/plunk/releases/latest --jq '.tag_name'   # latest non-prerelease
 node -p "require('./package.json').plunkTested"
 ```
 
 - If the latest release's tag (without the `v`) equals `plunkTested`, **stop. Write nothing, open nothing.**
 - Ignore prereleases.
 - If an issue labelled `plunk-api` whose title starts with `Plunk <tag>` already exists, open or
-  closed, **stop**: that release has been handled. (`gh issue list --label plunk-api --state all --search "Plunk <tag> in:title"`)
+  closed, **stop**: that release has been handled.
+  (`gh api -X GET repos/ignytehq/plunk-mcp/issues -f labels=plunk-api -f state=all --jq '.[].title'`)
 
 ## 2. Measure
 
 ```bash
 npm ci
-npm run api-diff -- v<plunkTested> <latest tag>   # exit 1 = something we call changed
+PLUNK_REPO=../plunk npm run api-diff -- v<plunkTested> <latest tag>   # exit 1 = something we call changed
 ```
 
+`PLUNK_REPO` points at a clone of useplunk/plunk, if one is checked out beside this repo. Without
+it, the script downloads the two tags from GitHub.
+
 Read the release notes of **every** Plunk release after `plunkTested` up to the latest
-(`gh release list --repo useplunk/plunk`, then `gh release view <tag> --repo useplunk/plunk`). The
+(`gh api repos/useplunk/plunk/releases --jq '.[] | select(.prerelease|not) | .tag_name'`, then
+`gh api repos/useplunk/plunk/releases/tags/<tag> --jq .body`). The
 script compares routes, route permissions, request schemas, API-key resources and Prisma enums. It
 does **not** see response shapes, so a release note that mentions a changed response, a renamed
 field, or new pagination needs a look at Plunk's controller or service code for that endpoint
-(`gh api repos/useplunk/plunk/contents/<path>?ref=<tag>`).
+(`git -C ../plunk show <tag>:<path>`, or `gh api repos/useplunk/plunk/contents/<path>?ref=<tag>`).
 
 ## 3. Triage
 
@@ -53,7 +61,7 @@ Sort every change into one of these:
 
 ## 4. Report: always an issue
 
-Open one issue:
+Open one issue with `gh api repos/ignytehq/plunk-mcp/issues -f title=... -F body=@issue.md -f 'labels[]=plunk-api' -f 'labels[]=tech-debt'`:
 
 - Title: `Plunk <tag>: API changes` (`Plunk <tag>: no API changes` if the diff is empty)
 - Labels: `plunk-api`, `tech-debt`
@@ -77,8 +85,10 @@ Branch `plunk-<tag>` from the default branch. Then:
   replacement, or a change would break users on older Plunk versions. Leave it out of the PR and
   ask in the issue.
 
-Open the PR as a **draft** with `gh pr create --draft`, with `Closes #<issue>` and the test result.
-Comment the PR link on the issue.
+Push the branch, then open the PR as a **draft**:
+`gh api repos/ignytehq/plunk-mcp/pulls -f title=... -f head=plunk-<tag> -f base=main -F draft=true -F body=@pr.md`.
+Put `Closes #<issue>` and the test result in the body. Then comment the PR link on the issue
+(`gh api repos/ignytehq/plunk-mcp/issues/<n>/comments -f body=...`).
 
 ## Never
 
