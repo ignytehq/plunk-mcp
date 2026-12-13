@@ -51,7 +51,7 @@ async function fetchTag(tag, cache) {
   // A local clone of useplunk/plunk (PLUNK_REPO) avoids the download.
   const repo = process.env.PLUNK_REPO;
   if (repo) {
-    try { sh("git", ["-C", repo, "rev-parse", "--verify", `refs/tags/${tag}`]); }
+    try { sh("git", ["-C", repo, "rev-parse", "--verify", "--quiet", `refs/tags/${tag}^{commit}`], { stdio: ["ignore", "pipe", "ignore"] }); }
     catch { sh("git", ["-C", repo, "fetch", "--quiet", "origin", "tag", tag]); }
     const tar = join(cache, `${tag}.tar`);
     sh("git", ["-C", repo, "archive", "--format=tar", "-o", tar, tag, ...PARTS]);
