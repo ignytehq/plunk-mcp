@@ -1,6 +1,7 @@
 {
   "name": "@ignytehq/plunk-mcp",
   "version": "3.0.0",
+  "plunkTested": "0.20.0",
   "description": "Unofficial MCP server for Plunk v0.20+: transactional and scheduled email, contacts, campaigns, segments, templates, workflows, events and analytics, for one Plunk project or several, from any MCP client.",
   "type": "module",
   "bin": {
@@ -19,7 +20,8 @@
     "prepare": "tsc && chmod +x dist/index.js 2>/dev/null || true",
     "test": "vitest run",
     "test:watch": "vitest",
-    "pretest": "tsc"
+    "pretest": "tsc",
+    "api-diff": "node scripts/plunk-api-diff.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.0.0",

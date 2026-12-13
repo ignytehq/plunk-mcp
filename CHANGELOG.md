@@ -5,11 +5,18 @@ All notable changes to `@ignytehq/plunk-mcp` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `npm run api-diff` (`scripts/plunk-api-diff.mjs`): compares Plunk's API between two releases from its
+  source and flags changes to endpoints the tools call. `package.json` now records `plunkTested`.
+
 ## [3.0.0] - 2026-12-13
 
-Requires **Plunk v0.20.0 or newer**. Plunk v0.20 rewrote its analytics API and removed three of the
-endpoints 2.x called, so this release is built against v0.20 and drops support for older Plunk. Stay
-on 2.x (`@ignytehq/plunk-mcp@2`) for those.
+Requires **Plunk v0.20.0 or newer**. Plunk rewrote its analytics API in v0.17, removing three of the
+endpoints 2.x called, and v0.20 added scoped API keys and the domain-authentication endpoint. This
+release is built against v0.20 and drops support for older Plunk. Stay on 2.x
+(`@ignytehq/plunk-mcp@2`) for those.
 
 ### Added
 - **Streamable HTTP**, with `--http` or `PLUNK_MCP_TRANSPORT=http`: stateless, both protocol eras,

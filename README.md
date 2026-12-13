@@ -12,7 +12,7 @@ This MCP closes that gap. Every endpoint an assistant can usefully call, it can 
 
 ## Requirements
 
-**Plunk v0.20.0 or newer**: the active codebase, [`useplunk/plunk`](https://github.com/useplunk/plunk), distributed as `ghcr.io/useplunk/plunk`. Self-hosted or on [useplunk.com](https://useplunk.com). For older Plunk releases use plunk-mcp 2.x (`npx -y @ignytehq/plunk-mcp@2`); v0.20 rewrote the analytics API, and 3.0 is built against it.
+**Plunk v0.20.0 or newer**: the active codebase, [`useplunk/plunk`](https://github.com/useplunk/plunk), distributed as `ghcr.io/useplunk/plunk`. Self-hosted or on [useplunk.com](https://useplunk.com). For older Plunk releases use plunk-mcp 2.x (`npx -y @ignytehq/plunk-mcp@2`); Plunk rewrote its analytics API in v0.17, and v0.20 added scoped API keys and the domain-authentication endpoint; 3.0 is built against v0.20.
 
 Note that this MCP does not support the legacy `driaug/plunk` Docker image. If you're on that image, see [Migrating from legacy](#migrating-from-legacy-driaugplunk).
 
@@ -408,6 +408,17 @@ PLUNK_API_KEY=sk_... PLUNK_API_URL=https://your-plunk node dist/index.js
 npm test
 
 ```
+
+## Keeping up with Plunk
+
+`package.json` records the Plunk release this version was tested against (`plunkTested`). `npm run api-diff` compares Plunk's API at that release with its latest one, reading Plunk's source. It looks at routes, the permission each route needs, request schemas, API-key resources and enums, and flags every change that touches an endpoint a tool calls:
+
+```bash
+npm run api-diff                     # plunkTested -> latest Plunk release
+npm run api-diff -- v0.19.0 v0.20.0  # any two tags
+```
+
+It exits 1 when something we call changed. A weekly scheduled agent runs it and follows [docs/plunk-release-watch.md](docs/plunk-release-watch.md). When Plunk has released something new, the agent opens a `plunk-api` issue, plus a draft PR when a tool needs fixing. It never merges or releases.
 
 ## Contributing
 
