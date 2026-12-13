@@ -20,6 +20,8 @@ on 2.x (`@ignytehq/plunk-mcp@2`) for those.
   scopes, and an allowlist of users and optionally clients. Publishes protected-resource metadata
   (RFC 9728) and answers with a `WWW-Authenticate` challenge, so Claude, ChatGPT and other
   assistants find the provider on their own.
+- **Docker image**, `ghcr.io/ignytehq/plunk-mcp`, for HTTP mode: amd64 and arm64, unprivileged
+  user, health check. Published by CI only for version tags.
 - **Signed confirmations.** On the 2026-07-28 protocol the confirmation prompt carries an
   HMAC-signed `requestState` bound to the tool, project, arguments and caller, and the answer is only
   accepted with it. Stdio gets this too. Over HTTP, 2025-era clients cannot answer a prompt, so gated
@@ -62,6 +64,7 @@ on 2.x (`@ignytehq/plunk-mcp@2`) for those.
 
 ### Breaking
 - **Plunk v0.20.0 or newer required.**
+- **Node.js 22 or newer** (was 20, which reached end of life in April 2026).
 - `plunk_get_top_campaigns` and `plunk_get_campaign_breakdown` removed: their endpoints are gone.
   Use `plunk_get_analytics_leaderboard`.
 - `plunk_get_analytics_timeseries` and `plunk_get_top_events` take `from`/`to`/`tz`/`stream`;

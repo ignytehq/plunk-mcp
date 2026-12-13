@@ -16,7 +16,7 @@ This MCP closes that gap. Every endpoint an assistant can usefully call, it can 
 
 Note that this MCP does not support the legacy `driaug/plunk` Docker image. If you're on that image, see [Migrating from legacy](#migrating-from-legacy-driaugplunk).
 
-Node.js ≥ 20 (required by the v2 MCP SDK).
+Node.js ≥ 22 for `npx`, or the Docker image (see [Docker](#docker)).
 
 ## Install
 
@@ -139,6 +139,31 @@ their own. On the provider's side:
 
 Optional: `PLUNK_MCP_OAUTH_SCOPES` requires scopes on the token (and is advertised to clients), and
 `PLUNK_MCP_OAUTH_CLIENTS` limits which client IDs are accepted.
+
+### Docker
+
+`ghcr.io/ignytehq/plunk-mcp` runs HTTP mode on port 3000, as an unprivileged user, with a health
+check on `/healthz`. It listens on all interfaces, so it will not start until sign-in, a bearer token
+or `PLUNK_MCP_AUTH_HANDLED_UPSTREAM=true` is set.
+
+```yaml
+services:
+  plunk-mcp:
+    image: ghcr.io/ignytehq/plunk-mcp:3
+    restart: unless-stopped
+    environment:
+      PLUNK_API_URL: https://plunk-api.example.com
+      PLUNK_API_KEY_1: ${PLUNK_API_KEY_1}
+      PLUNK_API_KEY_2: ${PLUNK_API_KEY_2}
+      PLUNK_MCP_OAUTH_ISSUER: https://id.example.com
+      PLUNK_MCP_RESOURCE_URL: https://mcp.example.com/mcp
+      PLUNK_MCP_OAUTH_SUBJECTS: ${PLUNK_MCP_OAUTH_SUBJECTS}
+      PLUNK_MCP_ALLOWED_HOSTS: mcp.example.com
+      PLUNK_MCP_STATE_SECRET: ${PLUNK_MCP_STATE_SECRET}
+```
+
+Put it behind your reverse proxy with TLS; clients need https. Tags follow releases: `3`, `3.0`,
+`3.0.0`. Images are built for amd64 and arm64.
 
 **Confirmations over HTTP.** Clients on the 2026-07-28 protocol get the same confirmation prompt as
 over stdio. The question carries a signed token tied to the exact tool, project and arguments, so a
