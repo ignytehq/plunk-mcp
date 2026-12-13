@@ -12,6 +12,13 @@ endpoints 2.x called, so this release is built against v0.20 and drops support f
 on 2.x (`@ignytehq/plunk-mcp@2`) for those.
 
 ### Added
+- **Streamable HTTP**, with `--http` or `PLUNK_MCP_TRANSPORT=http`: stateless, both protocol eras,
+  `/healthz`, optional bearer token, Host and Origin checks. Refuses to listen beyond loopback
+  without authentication.
+- **Signed confirmations.** On the 2026-07-28 protocol the confirmation prompt carries an
+  HMAC-signed `requestState` bound to the tool, project, arguments and caller, and the answer is only
+  accepted with it. Stdio gets this too. Over HTTP, 2025-era clients cannot answer a prompt, so gated
+  tools refuse them with an explanation.
 - **Several projects from one server.** Set `PLUNK_API_KEY_1`, `PLUNK_API_KEY_2`, … (and optionally
   `PLUNK_PROJECT_NAME_<n>` and `PLUNK_PUBLIC_KEY_<n>`). Every tool then takes a required `project`
   argument, by number or name; an unknown one is refused with the valid choices, and confirmation

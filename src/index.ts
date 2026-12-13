@@ -2,7 +2,8 @@
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { ConfigError, loadConfig } from "./config.js";
 import { ProjectRegistry } from "./projects.js";
-import { VERSION, buildServer } from "./server.js";
+import { serveHttp } from "./http.js";
+import { VERSION, buildServer, confirmationCodec } from "./server.js";
 import { allTools, filterReadOnly } from "./tools/index.js";
 
 function die(message: string): never {
@@ -31,20 +32,39 @@ async function main() {
   // destructive, so an unclassified tool is excluded rather than leaked.
   const tools = config.readOnly ? filterReadOnly(allTools) : allTools;
 
-  // One factory serves both protocol eras; serveStdio pins an instance per
-  // connection. The modern era is what carries input_required, so the
-  // confirmation gate has a wire to travel on where the client supports it.
-  serveStdio((ctx) =>
-    buildServer({ registry, tools, era: ctx.era, allowUnconfirmed: config.allowUnconfirmed }),
-  );
-
+  const codec = confirmationCodec(config.http?.stateSecret);
   const scope = registry.multi ? `, ${registry.projects.length} projects: ${registry.choices()}` : "";
-  console.error(
-    config.readOnly
-      ? `plunk-mcp ${VERSION} ready on stdio — READ-ONLY, ${tools.length} tools ` +
-          `(${allTools.length - tools.length} mutating tools withheld)${scope}`
-      : `plunk-mcp ${VERSION} ready on stdio (${tools.length} tools${scope})`,
-  );
+  const mode = config.readOnly
+    ? `READ-ONLY, ${tools.length} tools (${allTools.length - tools.length} mutating tools withheld)`
+    : `${tools.length} tools`;
+
+  if (config.http) {
+    // One factory for every request; the codec is shared so a confirmation
+    // asked by one request's instance can be answered to the next one's.
+    const running = await serveHttp(config.http, (ctx) =>
+      buildServer({
+        registry,
+        tools,
+        era: ctx.era,
+        allowUnconfirmed: config.allowUnconfirmed,
+        codec,
+        statelessLegacy: ctx.era === "legacy",
+      }),
+    );
+    const auth = config.http.bearerToken ? "bearer token" : "no authentication here (handled upstream or loopback only)";
+    console.error(`plunk-mcp ${VERSION} listening on ${running.url} — ${mode}${scope}; ${auth}`);
+    const stop = () => void running.close().then(() => process.exit(0));
+    process.once("SIGTERM", stop);
+    process.once("SIGINT", stop);
+  } else {
+    // One factory serves both protocol eras; serveStdio pins an instance per
+    // connection. The modern era is what carries input_required, so the
+    // confirmation gate has a wire to travel on where the client supports it.
+    serveStdio((ctx) =>
+      buildServer({ registry, tools, era: ctx.era, allowUnconfirmed: config.allowUnconfirmed, codec }),
+    );
+    console.error(`plunk-mcp ${VERSION} ready on stdio (${mode}${scope})`);
+  }
   if (config.allowUnconfirmed) {
     console.error("plunk-mcp: PLUNK_ALLOW_UNCONFIRMED_SENDS is set — sends and bulk deletes will NOT ask first.");
   }

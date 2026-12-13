@@ -99,7 +99,7 @@ describe("confirmation gate — modern clients", () => {
 
   it("proceeds when the retry carries an acceptance", async () => {
     await withSession({ era: "modern" }, async (s) => {
-      const res = await s.callTool(BULK.name, BULK.args, {
+      const res = await s.answerTool(BULK.name, BULK.args, {
         [BULK.key]: { action: "accept", content: { confirm: true } },
       });
       expect(res.result?.resultType).not.toBe("input_required");
@@ -111,7 +111,7 @@ describe("confirmation gate — modern clients", () => {
   // A refusal must not be wearable-down by repetition.
   it("does not re-ask after a decline", async () => {
     await withSession({ era: "modern" }, async (s) => {
-      const res = await s.callTool(BULK.name, BULK.args, { [BULK.key]: { action: "decline" } });
+      const res = await s.answerTool(BULK.name, BULK.args, { [BULK.key]: { action: "decline" } });
       expect(res.result?.resultType).not.toBe("input_required");
       expect(res.result?.inputRequests).toBeUndefined();
       expect(Session.text(res)).toContain("Not confirmed");
@@ -120,10 +120,50 @@ describe("confirmation gate — modern clients", () => {
 
   it("rejects a malformed confirmation as a refusal", async () => {
     await withSession({ era: "modern" }, async (s) => {
-      const res = await s.callTool(BULK.name, BULK.args, {
+      const res = await s.answerTool(BULK.name, BULK.args, {
         [BULK.key]: { action: "accept", content: { confirm: "yes please" } },
       });
       expect(Session.text(res)).toContain("Not confirmed");
+    });
+  });
+
+  // The model never writes inputResponses, but a client could replay one, or
+  // the arguments could change between the question and the answer.
+  it("refuses an acceptance that arrives without the question's state", async () => {
+    await withSession({ era: "modern" }, async (s) => {
+      const res = await s.callTool(BULK.name, BULK.args, {
+        [BULK.key]: { action: "accept", content: { confirm: true } },
+      });
+      expect(Session.text(res)).toContain("not asked for this call");
+    });
+  });
+
+  it("refuses an acceptance carried over to different arguments", async () => {
+    await withSession({ era: "modern" }, async (s) => {
+      const first = await s.callTool(BULK.name, BULK.args);
+      const other = { ...BULK.args, ids: [...(BULK.args as any).ids, "9c2f7b1e-4d3a-4e8b-a1f0-6b5c4d3e2f10"] };
+      const res = await s.callTool(
+        BULK.name,
+        other,
+        { [BULK.key]: { action: "accept", content: { confirm: true } } },
+        first.result?.requestState,
+      );
+      expect(Session.text(res)).toContain("not asked for this call");
+    });
+  });
+
+  it("rejects state that was tampered with", async () => {
+    await withSession({ era: "modern" }, async (s) => {
+      const first = await s.callTool(BULK.name, BULK.args);
+      const state: string = first.result?.requestState;
+      const forged = state.slice(0, -2) + (state.endsWith("AA") ? "BB" : "AA");
+      const res = await s.callTool(
+        BULK.name,
+        BULK.args,
+        { [BULK.key]: { action: "accept", content: { confirm: true } } },
+        forged,
+      );
+      expect(Session.text(res)).toMatch(/Invalid or expired requestState/);
     });
   });
 });

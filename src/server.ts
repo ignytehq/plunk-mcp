@@ -1,9 +1,12 @@
+import { createHash, randomBytes } from "node:crypto";
 import {
   McpServer,
   acceptedContent,
+  createRequestStateCodec,
   inputRequired,
   type CallToolResult,
   type InputRequiredResult,
+  type RequestStateCodec,
   type ServerContext,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -32,11 +35,51 @@ const CONFIRM_REQUEST_SCHEMA = {
 const text = (t: string): CallToolResult => ({ content: [{ type: "text", text: t }] });
 const refusal = (t: string): CallToolResult => ({ content: [{ type: "text", text: t }], isError: true });
 
+/**
+ * What a confirmation was asked about: the tool, the project and a hash of the
+ * exact arguments. Signed into `requestState`, so the answer that comes back
+ * can only approve the call it was asked for, not a different recipient list
+ * or another project, and cannot be invented without the prompt ever showing.
+ */
+type ConfirmState = { t: string; p: number; h: string };
+
+const argsHash = (args: unknown) => createHash("sha256").update(stableJson(args)).digest("base64url");
+
+/** JSON with sorted keys, so the same arguments always hash the same. */
+function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
+  if (v && typeof v === "object") {
+    return `{${Object.keys(v as object)
+      .sort()
+      .filter((k) => (v as any)[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${stableJson((v as any)[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v ?? null);
+}
+
+/**
+ * One codec per process. Over HTTP every round of a confirmation may reach a
+ * fresh server instance, so the key has to outlive any one of them; set
+ * PLUNK_MCP_STATE_SECRET when several processes share the traffic.
+ */
+export function confirmationCodec(secret?: string): RequestStateCodec<ConfirmState> {
+  return createRequestStateCodec<ConfirmState>({
+    key: secret ?? randomBytes(32),
+    ttlSeconds: 600,
+    // Bound to the caller too, so one client's approval is useless to another.
+    bind: (ctx) => `${ctx.mcpReq.method}\0${ctx.http?.authInfo?.clientId ?? ""}`,
+  });
+}
+
 export type ServerOptions = {
   registry: ProjectRegistry;
   tools: ToolDef[];
   era: "legacy" | "modern";
   allowUnconfirmed: boolean;
+  codec: RequestStateCodec<ConfirmState>;
+  /** Serving 2025-era traffic over stateless HTTP, where a push-style prompt has no way back. */
+  statelessLegacy?: boolean;
 };
 
 /**
@@ -71,6 +114,13 @@ async function confirmationGate(
   const responses = ctx.mcpReq?.inputResponses;
 
   if (responses && key in responses) {
+    // The SDK has already checked the state's signature, expiry and binding
+    // (the verify hook below) before this handler runs; what is left is
+    // whether it was minted for this very call.
+    const state = ctx.mcpReq.requestState<ConfirmState>();
+    if (!state || state.t !== tool.name || state.p !== project.slot || state.h !== argsHash(args)) {
+      return refusal("This confirmation was not asked for this call, so nothing was sent or deleted. Call the tool again to be asked.");
+    }
     // Already answered on a previous round. Anything short of an explicit true
     // — declined, cancelled, or malformed — stops here rather than re-asking,
     // so a refusal cannot be ground down by repetition.
@@ -90,7 +140,20 @@ async function confirmationGate(
       inputRequests: {
         [key]: inputRequired.elicit({ message, requestedSchema: CONFIRM_REQUEST_SCHEMA }),
       },
+      requestState: await opts.codec.mint({ t: tool.name, p: project.slot, h: argsHash(args) }, ctx),
     });
+  }
+
+  if (opts.statelessLegacy) {
+    // A 2025-era prompt is a request from server to client whose answer comes
+    // back on the same session. Stateless HTTP has no session, so there is no
+    // way back: say so rather than hang or fail obscurely.
+    return refusal(
+      `This action needs a person to confirm it, and this client speaks the 2025 MCP protocol over ` +
+        `HTTP, which cannot carry the question back. Use a client on the 2026-07-28 protocol, run ` +
+        `this server over stdio, or set PLUNK_ALLOW_UNCONFIRMED_SENDS=true and rely on the client's ` +
+        `own per-tool approval.`,
+    );
   }
 
   try {
@@ -110,7 +173,10 @@ async function confirmationGate(
 
 /** One MCP server instance. Transports build one per connection (stdio) or per request (HTTP). */
 export function buildServer(opts: ServerOptions): McpServer {
-  const server = new McpServer({ name: "plunk-mcp", version: VERSION }, { capabilities: { tools: {} } });
+  const server = new McpServer(
+    { name: "plunk-mcp", version: VERSION },
+    { capabilities: { tools: {} }, requestState: { verify: (state, ctx) => opts.codec.verify(state, ctx) } },
+  );
 
   for (const base of opts.tools) {
     const tool = opts.registry.withProjectArgument(base);

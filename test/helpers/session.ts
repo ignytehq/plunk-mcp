@@ -108,15 +108,26 @@ export class Session {
     return (await this.request("tools/list")).result?.tools ?? [];
   }
 
-  /** One tools/call. `inputResponses` carries a prior answer on a modern retry. */
+  /**
+   * One tools/call. `inputResponses` carries a prior answer on a modern retry,
+   * and `requestState` the state the server minted with its question.
+   */
   async callTool(
     name: string,
     args: Record<string, unknown>,
     inputResponses?: Record<string, unknown>,
+    requestState?: string,
   ) {
     const params: Record<string, unknown> = { name, arguments: args };
     if (inputResponses) params.inputResponses = inputResponses;
+    if (requestState) params.requestState = requestState;
     return await this.request("tools/call", params);
+  }
+
+  /** Asks, then answers the way a client does: same call, the answer, and the echoed state. */
+  async answerTool(name: string, args: Record<string, unknown>, answers: Record<string, unknown>) {
+    const first = await this.callTool(name, args);
+    return await this.callTool(name, args, answers, first.result?.requestState);
   }
 
   /** The text of a tool result, whatever shape it came back in. */

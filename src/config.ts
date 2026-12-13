@@ -25,8 +25,26 @@ export type ProjectConfig = {
   name?: string;
 };
 
+/**
+ * Serving over Streamable HTTP rather than stdio. Off unless asked for, so
+ * every existing stdio setup is unchanged.
+ */
+export type HttpConfig = {
+  host: string;
+  port: number;
+  /** Where the MCP endpoint is mounted, e.g. "/mcp". */
+  path: string;
+  /** Host header values accepted, against DNS rebinding. Empty: not checked. */
+  allowedHosts: string[];
+  /** A static bearer token clients must send. Unset: no token is asked for. */
+  bearerToken?: string;
+  /** HMAC key for confirmation round-trips; random per process when unset. */
+  stateSecret?: string;
+};
+
 export type Config = {
   apiUrl?: string;
+  http?: HttpConfig;
   projects: ProjectConfig[];
   /** True when the numbered variables are in use, even if only one is set. */
   multi: boolean;
@@ -60,6 +78,64 @@ function checkPublic(value: string | undefined, variable: string): void {
   if (value && !value.startsWith("pk_")) {
     throw new ConfigError(`${variable} must be a public key (pk_*).`);
   }
+}
+
+const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
+
+function loadHttp(env: NodeJS.ProcessEnv, argv: string[], warnings: string[]): HttpConfig | undefined {
+  const transport = clean(env.PLUNK_MCP_TRANSPORT)?.toLowerCase();
+  if (transport && transport !== "http" && transport !== "stdio") {
+    throw new ConfigError(`PLUNK_MCP_TRANSPORT must be "stdio" or "http", received "${transport}".`);
+  }
+  if (!argv.includes("--http") && transport !== "http") {
+    return undefined;
+  }
+
+  const host = clean(env.PLUNK_MCP_HOST) ?? "127.0.0.1";
+  const portText = clean(env.PLUNK_MCP_PORT) ?? "3000";
+  const port = Number(portText);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new ConfigError(`PLUNK_MCP_PORT must be a port number, received "${portText}".`);
+  }
+  let path = clean(env.PLUNK_MCP_PATH) ?? "/mcp";
+  if (!path.startsWith("/")) path = `/${path}`;
+  path = path.replace(/\/+$/, "") || "/";
+
+  const listed = (clean(env.PLUNK_MCP_ALLOWED_HOSTS) ?? "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  // Bound to loopback, only local names can be legitimate; elsewhere the
+  // operator has to say which public names the server answers to.
+  const allowedHosts = listed.length > 0 ? listed : LOOPBACK.has(host) ? ["localhost", "127.0.0.1", "[::1]"] : [];
+
+  const bearerToken = clean(env.PLUNK_MCP_BEARER_TOKEN);
+  if (bearerToken && bearerToken.length < 32) {
+    throw new ConfigError("PLUNK_MCP_BEARER_TOKEN must be at least 32 characters. `openssl rand -hex 32` makes one.");
+  }
+
+  // Anyone who can reach this port can act on every configured project. A
+  // server on loopback is reachable only from this machine; anything wider
+  // needs a token, or an explicit statement that something in front checks.
+  if (!LOOPBACK.has(host) && !bearerToken && !isTruthy(env.PLUNK_MCP_AUTH_HANDLED_UPSTREAM)) {
+    throw new ConfigError(
+      `PLUNK_MCP_HOST is ${host}, which other machines can reach, and no authentication is set. ` +
+        `Set PLUNK_MCP_BEARER_TOKEN, or set PLUNK_MCP_AUTH_HANDLED_UPSTREAM=true if a proxy in front ` +
+        `of this server already authenticates every request.`,
+    );
+  }
+  if (!LOOPBACK.has(host) && allowedHosts.length === 0) {
+    warnings.push(
+      "PLUNK_MCP_ALLOWED_HOSTS is not set, so the Host header is not checked. Set it to the public name(s) this server answers to.",
+    );
+  }
+
+  const stateSecret = clean(env.PLUNK_MCP_STATE_SECRET);
+  if (stateSecret && Buffer.byteLength(stateSecret) < 32) {
+    throw new ConfigError("PLUNK_MCP_STATE_SECRET must be at least 32 bytes. `openssl rand -hex 32` makes one.");
+  }
+
+  return { host, port, path, allowedHosts, bearerToken, stateSecret };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv, argv: string[]): Config {
@@ -125,8 +201,11 @@ export function loadConfig(env: NodeJS.ProcessEnv, argv: string[]): Config {
     projects = [{ slot: 0, apiKey, publicKey, name: clean(env.PLUNK_PROJECT_NAME) }];
   }
 
+  const http = loadHttp(env, argv, warnings);
+
   return {
     apiUrl,
+    http,
     projects,
     multi: numbered.length > 0,
     readOnly: argv.includes("--read-only") || isTruthy(env.PLUNK_READ_ONLY),

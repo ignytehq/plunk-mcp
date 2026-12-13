@@ -79,6 +79,40 @@ can tell the projects apart anyway. Numbers may skip (`_1`, `_3`), and each proj
 One server per project, each with a plain `PLUNK_API_KEY`, still works if you prefer separate tool
 namespaces.
 
+### Over HTTP
+
+Clients that connect to a URL rather than launching a process need the server running on its own:
+
+```bash
+PLUNK_API_KEY_1=sk_... PLUNK_API_KEY_2=sk_... \
+PLUNK_MCP_BEARER_TOKEN=$(openssl rand -hex 32) \
+npx -y @ignytehq/plunk-mcp --http
+```
+
+That serves Streamable HTTP at `http://127.0.0.1:3000/mcp`, plus `/healthz` for health checks. It
+is stateless: every request gets a fresh server instance, so it restarts freely and can sit behind any
+reverse proxy. Clients on the 2026-07-28 protocol and on the 2025 protocol are both served.
+
+**Authentication.** Anyone who reaches the port can act on every configured project, so the server
+refuses to listen beyond loopback (`PLUNK_MCP_HOST=0.0.0.0`) without one of:
+
+- `PLUNK_MCP_BEARER_TOKEN`: clients send `Authorization: Bearer <token>`. Fine for self-hosted
+  model front-ends and scripts that let you set a header.
+- `PLUNK_MCP_AUTH_HANDLED_UPSTREAM=true`: you are stating that a proxy in front authenticates every
+  request. The server then checks nothing itself.
+
+Set `PLUNK_MCP_ALLOWED_HOSTS` to the public name the server answers to (e.g. `mcp.example.com`), so
+requests with any other Host header, and browser pages from other origins, are refused.
+
+**Confirmations over HTTP.** Clients on the 2026-07-28 protocol get the same confirmation prompt as
+over stdio. The question carries a signed token tied to the exact tool, project and arguments, so a
+"yes" cannot be forged, replayed, or reused for a different call. If you run more than one copy of
+the server behind a load balancer, give them the same `PLUNK_MCP_STATE_SECRET`, so a question asked by
+one copy can be answered at another. Clients on the 2025 protocol cannot answer a server's question
+over stateless HTTP, so the nine gated tools refuse them with an explanation. Either use stdio for
+those clients, or set `PLUNK_ALLOW_UNCONFIRMED_SENDS=true` and rely on the client's own approval of
+each tool call.
+
 ## Configuration
 
 | Env var | Required | Default | What it does |
@@ -92,8 +126,16 @@ namespaces.
 | `PLUNK_ALLOW_UNCONFIRMED_SENDS` | no | `false` | `true` skips the confirmation prompt before sends and bulk deletes. For headless automation only. |
 | `PLUNK_MCP_API_KEY` | no | — | Takes precedence over `PLUNK_API_KEY`. Use it when `PLUNK_API_KEY` is already taken in the environment — see below. |
 | `PLUNK_MCP_API_URL` | no | — | Takes precedence over `PLUNK_API_URL`, for the same reason. |
+| `PLUNK_MCP_TRANSPORT` | no | `stdio` | `http` serves Streamable HTTP instead of stdio. Same as `--http`. |
+| `PLUNK_MCP_HOST` | no | `127.0.0.1` | Address to listen on in HTTP mode. Anything but loopback needs authentication. |
+| `PLUNK_MCP_PORT` | no | `3000` | Port in HTTP mode. |
+| `PLUNK_MCP_PATH` | no | `/mcp` | Where the MCP endpoint is mounted. |
+| `PLUNK_MCP_BEARER_TOKEN` | no | — | A token of at least 32 characters that HTTP clients must send as `Authorization: Bearer`. |
+| `PLUNK_MCP_AUTH_HANDLED_UPSTREAM` | no | `false` | `true` states that a proxy in front authenticates every request, allowing a wide bind with no token. |
+| `PLUNK_MCP_ALLOWED_HOSTS` | no | local names on loopback | Comma-separated hostnames accepted in the Host header and in browser Origins. |
+| `PLUNK_MCP_STATE_SECRET` | no | random per process | Key (32+ bytes) that signs confirmation prompts. Share it between copies behind a load balancer. |
 
-The flags `--read-only` and `--api-url=<url>` do the same as their environment variables, and win over them.
+The flags `--read-only`, `--http` and `--api-url=<url>` do the same as their environment variables, and win over them.
 
 ### If you self-host Plunk on the same machine
 
@@ -108,7 +150,7 @@ environment, this server would silently talk to the wrong project rather than er
 integration tests point the server at an unroutable address, so a tool that gets past a gate fails at
 the socket, which is what proves it got past.
 
-Six areas, chosen because each one covers a regression that actually happened during development:
+Seven areas, chosen because each one covers a regression that actually happened during development:
 
 - **Annotation invariants** — every tool classified, no orphan rows, the fail-closed default holds,
   and no tool whose verb implies a side effect is admitted to read-only mode.
@@ -120,7 +162,11 @@ Six areas, chosen because each one covers a regression that actually happened du
 - **Request shapes** — what each tool sends to Plunk, checked against v0.20's own routes and schemas:
   analytics paths, `mode: "ids"` on bulk contact operations, multipart import and upload, cursor
   paging, domain calls without a project id, scheduled email.
-- **Configuration** — numbered keys, gaps, names, warnings for ignored or orphaned variables.
+- **Configuration** — numbered keys, gaps, names, warnings for ignored or orphaned variables, and the
+  HTTP settings.
+- **HTTP** — the real binary over Streamable HTTP: both protocol eras, the signed confirmation
+  round-trip across two separate requests, bearer tokens, Host and Origin checks, and refusing a
+  wide bind without authentication.
 - **Protocol integration** — the real binary over stdio: registration counts, read-only withholding,
   the confirmation round-trip on both protocol eras, declines, malformed confirmations, the bypass
   variable, startup validation, and the `project` argument with several keys.
@@ -162,7 +208,9 @@ send, which is the safe direction for mass email; `PLUNK_ALLOW_UNCONFIRMED_SENDS
 documented way out for headless automation.
 
 A declined or cancelled prompt stops the call. It is not re-asked, so a refusal cannot be worn down by
-repetition.
+repetition. On the 2026-07-28 protocol the answer has to come back with a token the server signed
+when it asked, naming the tool, the project and a hash of the arguments, so an answer cannot be made
+up without the prompt being shown, or carried over to a different call.
 
 **A note on domain tools.** `plunk_add_domain` and `plunk_delete_domain` are exposed, unlike in
 Plunk's own MCP server, which withholds them. Plunk's reasoning is worth knowing: those endpoints skip

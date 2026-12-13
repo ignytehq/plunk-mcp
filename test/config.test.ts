@@ -88,3 +88,44 @@ describe("shared settings", () => {
     expect(load({ PLUNK_API_KEY: "sk_a" }).readOnly).toBe(false);
   });
 });
+
+describe("HTTP settings", () => {
+  const base = { PLUNK_API_KEY: "sk_a" };
+
+  it("stays on stdio unless asked", () => {
+    expect(loadConfig(base, []).http).toBeUndefined();
+    expect(loadConfig({ ...base, PLUNK_MCP_TRANSPORT: "stdio" }, []).http).toBeUndefined();
+  });
+
+  it("defaults to loopback, port 3000 and /mcp, checking local Host names", () => {
+    const http = loadConfig(base, ["--http"]).http!;
+    expect(http).toMatchObject({ host: "127.0.0.1", port: 3000, path: "/mcp" });
+    expect(http.allowedHosts).toContain("localhost");
+  });
+
+  it("normalises the path and takes listed hosts", () => {
+    const http = loadConfig(
+      { ...base, PLUNK_MCP_TRANSPORT: "http", PLUNK_MCP_PATH: "mcp/", PLUNK_MCP_ALLOWED_HOSTS: "Plunk.Example.com, other.example" },
+      [],
+    ).http!;
+    expect(http.path).toBe("/mcp");
+    expect(http.allowedHosts).toEqual(["plunk.example.com", "other.example"]);
+  });
+
+  it("refuses an unknown transport", () => {
+    expect(() => loadConfig({ ...base, PLUNK_MCP_TRANSPORT: "sse" }, [])).toThrow(/stdio" or "http/);
+  });
+
+  it("allows a wide bind behind a declared authenticating proxy, warning when Host is unchecked", () => {
+    const config = loadConfig(
+      { ...base, PLUNK_MCP_TRANSPORT: "http", PLUNK_MCP_HOST: "0.0.0.0", PLUNK_MCP_AUTH_HANDLED_UPSTREAM: "true" },
+      [],
+    );
+    expect(config.http!.allowedHosts).toEqual([]);
+    expect(config.warnings.join(" ")).toMatch(/PLUNK_MCP_ALLOWED_HOSTS/);
+  });
+
+  it("refuses a short state secret", () => {
+    expect(() => loadConfig({ ...base, PLUNK_MCP_TRANSPORT: "http", PLUNK_MCP_STATE_SECRET: "x" }, [])).toThrow(/32 bytes/);
+  });
+});
