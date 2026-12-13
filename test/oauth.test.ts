@@ -17,8 +17,11 @@ let provider: Server;
 let issuer = "";
 let key: CryptoKey;
 let strangerKey: CryptoKey;
-const PORT = 39000 + Math.floor(Math.random() * 500);
-const RESOURCE = `http://127.0.0.1:${PORT}/mcp`;
+// The public URL tokens are issued for. Only its path has to match where the
+// server listens, so each test can take a fresh port: a reused port let a
+// kept-alive connection reach the previous test's server.
+const PUBLIC = "http://127.0.0.1:39999";
+const RESOURCE = `${PUBLIC}/mcp`;
 const ME = "user-dennis";
 
 beforeAll(async () => {
@@ -56,7 +59,7 @@ async function start(env: Record<string, string> = {}): Promise<string> {
       ...process.env,
       PLUNK_API_KEY: "sk_test",
       PLUNK_API_URL: "http://127.0.0.1:9",
-      PLUNK_MCP_PORT: String(PORT),
+      PLUNK_MCP_PORT: "0",
       PLUNK_MCP_OAUTH_ISSUER: issuer,
       PLUNK_MCP_RESOURCE_URL: RESOURCE,
       PLUNK_MCP_OAUTH_SUBJECTS: ME,
@@ -122,7 +125,7 @@ describe("OAuth sign-in gate", () => {
     const res = await listTools(url);
     expect(res.status).toBe(401);
     const header = res.headers.get("www-authenticate") ?? "";
-    expect(header).toContain(`resource_metadata="http://127.0.0.1:${PORT}/.well-known/oauth-protected-resource/mcp"`);
+    expect(header).toContain(`resource_metadata="${PUBLIC}/.well-known/oauth-protected-resource/mcp"`);
     expect(header).toContain('scope="plunk"');
     expect(header).not.toContain("error=");
   });

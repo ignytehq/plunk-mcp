@@ -202,8 +202,14 @@ export async function serveHttp(
     server,
     url: `http://${host}:${port}${cfg.path}`,
     close: async () => {
+      // Stop accepting, then drop idle keep-alive connections at once rather
+      // than waiting out the client's timeout: otherwise `docker stop` waits,
+      // and a reused connection can still reach a server that is shutting down.
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+      server.closeIdleConnections();
       await mcp.close();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      server.closeAllConnections();
+      await closed;
     },
   };
 }
