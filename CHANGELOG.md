@@ -5,7 +5,7 @@ All notable changes to `@ignytehq/plunk-mcp` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [3.0.0] - unreleased
+## [3.0.0] - 2026-12-13
 
 Requires **Plunk v0.20.0 or newer**. Plunk v0.20 rewrote its analytics API and removed three of the
 endpoints 2.x called, so this release is built against v0.20 and drops support for older Plunk. Stay
