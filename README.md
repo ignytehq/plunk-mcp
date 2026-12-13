@@ -1,18 +1,18 @@
 # plunk-mcp
 
-A Model Context Protocol server for [Plunk](https://useplunk.com), the open-source self-hosted email platform. Gives Claude (and any MCP client) 94 tools across the Plunk API: transactional email, contacts, campaigns, segments, templates, workflows, events, analytics.
+A Model Context Protocol server for [Plunk](https://useplunk.com), the open-source self-hosted email platform. Gives any MCP client (Claude, Cursor, a self-hosted model and others) 103 tools across the Plunk API: transactional and scheduled email, contacts, campaigns, segments, templates, workflows, events, analytics. One server can serve several Plunk projects.
 
 Unofficial. Not affiliated with Plunk. Built by [Ignyte](https://github.com/ignytehq).
 
 ## Why this exists
 
-Plunk's official Node SDK does two things: `track` and `send`. The API behind those two methods has grown into a full email automation platform that includes workflows, segments, templates, analytics, but the SDK never caught up. So Claude couldn't reach any of it.
+Plunk's official Node SDK does two things: `track` and `send`. The API behind those two methods has grown into a full email automation platform that includes workflows, segments, templates, analytics, but the SDK never caught up. So an assistant couldn't reach any of it.
 
-This MCP closes that gap. Every endpoint Claude can usefully call, it can call.
+This MCP closes that gap. Every endpoint an assistant can usefully call, it can call.
 
 ## Requirements
 
-The active Plunk codebase: [`useplunk/plunk`](https://github.com/useplunk/plunk), distributed as `ghcr.io/useplunk/plunk`. Self-hosted or on [useplunk.com](https://useplunk.com).
+**Plunk v0.20.0 or newer**: the active codebase, [`useplunk/plunk`](https://github.com/useplunk/plunk), distributed as `ghcr.io/useplunk/plunk`. Self-hosted or on [useplunk.com](https://useplunk.com). For older Plunk releases use plunk-mcp 2.x (`npx -y @ignytehq/plunk-mcp@2`); v0.20 rewrote the analytics API, and 3.0 is built against it.
 
 Note that this MCP does not support the legacy `driaug/plunk` Docker image. If you're on that image, see [Migrating from legacy](#migrating-from-legacy-driaugplunk).
 
@@ -20,7 +20,7 @@ Node.js ≥ 20 (required by the v2 MCP SDK).
 
 ## Install
 
-Add to `~/.claude.json` or your Claude Desktop config:
+Any MCP client that launches local servers takes the same block. In Claude Code that is `~/.claude.json`; in Claude Desktop, Cursor and most others it is their `mcpServers` settings:
 
 ```json
 {
@@ -30,7 +30,6 @@ Add to `~/.claude.json` or your Claude Desktop config:
       "args": ["-y", "@ignytehq/plunk-mcp"],
       "env": {
         "PLUNK_API_KEY": "sk_your_secret_key_here",
-        "PLUNK_PUBLIC_KEY": "pk_your_public_key_here",
         "PLUNK_API_URL": "https://your-plunk-host"
       }
     }
@@ -38,55 +37,61 @@ Add to `~/.claude.json` or your Claude Desktop config:
 }
 ```
 
-Restart Claude.
+Restart the client.
 
 `PLUNK_API_URL` is optional on hosted Plunk. It defaults to `https://next-api.useplunk.com`, which is
 the API for the active `useplunk/plunk` codebase — *not* `api.useplunk.com`, which serves the legacy
 API and 404s every route this server uses.
 
-`PLUNK_PUBLIC_KEY` is optional. Plunk's `/v1/track` endpoint is gated by the public key (`pk_*`), not the secret key — if you omit `PLUNK_PUBLIC_KEY`, `plunk_track_event` will 401 against v0.10+ instances.
+`PLUNK_PUBLIC_KEY` is optional. Plunk's `/v1/track` endpoint only accepts the public key (`pk_*`); without one, `plunk_track_event` upserts the contact and records the event in two calls with the secret key instead, which comes to the same thing.
 
 ### Multiple Plunk projects
 
-Plunk API keys are project-scoped. To work with multiple projects in the same session, register one MCP server per project:
+A Plunk API key belongs to one project. To reach several, number the keys:
 
 ```json
 {
   "mcpServers": {
-    "plunk-acme": {
+    "plunk": {
       "command": "npx",
       "args": ["-y", "@ignytehq/plunk-mcp"],
       "env": {
-        "PLUNK_API_KEY": "sk_acme_...",
-        "PLUNK_API_URL": "https://plunk.acme.com"
-      }
-    },
-    "plunk-personal": {
-      "command": "npx",
-      "args": ["-y", "@ignytehq/plunk-mcp"],
-      "env": {
-        "PLUNK_API_KEY": "sk_personal_...",
-        "PLUNK_API_URL": "https://plunk.example.com"
+        "PLUNK_API_URL": "https://plunk.example.com",
+        "PLUNK_API_KEY_1": "sk_...",
+        "PLUNK_API_KEY_2": "sk_...",
+        "PLUNK_PROJECT_NAME_2": "Newsletter"
       }
     }
   }
 }
 ```
 
-Claude sees each as its own tool namespace.
+With more than one key, every tool takes a required `project` argument. It accepts the number (`2`) or
+the name's label (`"newsletter"`), and an unknown value is refused with the list of valid ones, so the
+model corrects itself in one step. There is no "current project" for it to lose track of: each call
+says which project it acts on, and confirmation prompts start with that project's label.
+
+Names are optional. A project without one is labelled `project_<n>`, and the server shows the model
+its verified sending domains beside the number (`2 (mail.example.com)`), read once at startup, so it
+can tell the projects apart anyway. Numbers may skip (`_1`, `_3`), and each project can have its own
+`PLUNK_PUBLIC_KEY_<n>`.
+
+One server per project, each with a plain `PLUNK_API_KEY`, still works if you prefer separate tool
+namespaces.
 
 ## Configuration
 
 | Env var | Required | Default | What it does |
 |---|---|---|---|
-| `PLUNK_API_KEY` | yes | — | Secret API key (`sk_*`) from your project settings. Used for all admin endpoints and for `/v1/send` / `/v1/verify`. |
-| `PLUNK_PUBLIC_KEY` | no | — | Public API key (`pk_*`). Required for `plunk_track_event` — Plunk's `/v1/track` endpoint is gated by the public key, not the secret key. Without this set, `track_event` will 401. |
-| `PLUNK_API_URL` | no | `https://next-api.useplunk.com` | Base URL of your Plunk API. For self-hosted, point at the API host (e.g. `https://api.plunk.example.com`, or `https://plunk.example.com/api` if your reverse proxy maps it that way). |
-| `PLUNK_READ_ONLY` | no | `false` | `true` registers only the 40 read-only tools. Nothing can be created, changed, sent or deleted. |
+| `PLUNK_API_KEY` | one of these two | — | Secret API key (`sk_*`) for a single project. |
+| `PLUNK_API_KEY_<n>` | one of these two | — | Secret key for project *n* (1, 2, 3…). Any numbered key switches the server to several projects, and `PLUNK_API_KEY` is then ignored with a warning. |
+| `PLUNK_PROJECT_NAME_<n>` | no | `project_<n>` | A name for project *n*. The model uses it as the `project` argument, lowercased with underscores. |
+| `PLUNK_PUBLIC_KEY` / `PLUNK_PUBLIC_KEY_<n>` | no | — | Public key (`pk_*`). Lets `plunk_track_event` use `/v1/track` in one call; without it the event is recorded in two calls with the secret key. |
+| `PLUNK_API_URL` | no | `https://next-api.useplunk.com` | Base URL of your Plunk API, shared by every project. For self-hosted, point at the API host (e.g. `https://api.plunk.example.com`, or `https://plunk.example.com/api` if your reverse proxy maps it that way). |
+| `PLUNK_READ_ONLY` | no | `false` | `true` registers only the 47 read-only tools. Nothing can be created, changed, sent or deleted. |
 | `PLUNK_ALLOW_UNCONFIRMED_SENDS` | no | `false` | `true` skips the confirmation prompt before sends and bulk deletes. For headless automation only. |
 | `PLUNK_MCP_API_KEY` | no | — | Takes precedence over `PLUNK_API_KEY`. Use it when `PLUNK_API_KEY` is already taken in the environment — see below. |
 | `PLUNK_MCP_API_URL` | no | — | Takes precedence over `PLUNK_API_URL`, for the same reason. |
-| `PLUNK_SKIP_CAPABILITY_DETECTION` | no | `false` | Skip the startup probe and expose every tool regardless of what your instance supports. Useful for debugging. |
 
 The flags `--read-only` and `--api-url=<url>` do the same as their environment variables, and win over them.
 
@@ -103,7 +108,7 @@ environment, this server would silently talk to the wrong project rather than er
 integration tests point the server at an unroutable address, so a tool that gets past a gate fails at
 the socket, which is what proves it got past.
 
-Four areas, chosen because each one covers a regression that actually happened during development:
+Six areas, chosen because each one covers a regression that actually happened during development:
 
 - **Annotation invariants** — every tool classified, no orphan rows, the fail-closed default holds,
   and no tool whose verb implies a side effect is admitted to read-only mode.
@@ -112,26 +117,31 @@ Four areas, chosen because each one covers a regression that actually happened d
   its outer *and* nested level.
 - **Confirmation builders** — thresholds, counts, pluralisation, address-preview capping, and prompts
   grounded in a fetched campaign, including when that fetch fails.
+- **Request shapes** — what each tool sends to Plunk, checked against v0.20's own routes and schemas:
+  analytics paths, `mode: "ids"` on bulk contact operations, multipart import and upload, cursor
+  paging, domain calls without a project id, scheduled email.
+- **Configuration** — numbered keys, gaps, names, warnings for ignored or orphaned variables.
 - **Protocol integration** — the real binary over stdio: registration counts, read-only withholding,
   the confirmation round-trip on both protocol eras, declines, malformed confirmations, the bypass
-  variable, and startup validation.
+  variable, startup validation, and the `project` argument with several keys.
 
 ## Safety
 
 A Plunk secret key is all-or-nothing over its project, so this server adds its own brakes.
 
-**Read-only mode is enforced by registration.** With `PLUNK_READ_ONLY=true` (or `--read-only`) the 54
+**Read-only mode is enforced by registration.** With `PLUNK_READ_ONLY=true` (or `--read-only`) the 56
 mutating tools are never registered, so they do not appear in `tools/list` and cannot be invoked even
 by name. The gate reads each tool's `readOnlyHint` annotation, and an unclassified tool defaults to
 destructive — a tool is excluded unless it is known to be safe, never the other way round.
 
-**Every tool is annotated.** All 94 carry `readOnlyHint`, `destructiveHint`, `idempotentHint` and
+**Every tool is annotated.** All 103 carry `readOnlyHint`, `destructiveHint`, `idempotentHint` and
 `openWorldHint`, so clients that gate on annotations can prompt before a send or a delete without
-pattern-matching on tool names. Sends (`plunk_send_campaign`, `plunk_send_transactional`,
+pattern-matching on tool names. Clients that let you allow, ask or deny each tool (Claude Code and
+others) can use these to set sensible defaults; that per-tool choice is yours to make in the client. Sends (`plunk_send_campaign`, `plunk_send_transactional`,
 `plunk_start_workflow_execution`) are marked destructive: not destructive in the delete sense, but
 irreversible in the only sense that matters for email.
 
-**Sends and bulk deletes ask a human first.** Eight tools are gated behind a confirmation the model
+**Sends and bulk deletes ask a human first.** Nine tools are gated behind a confirmation the model
 cannot grant itself — it arrives through an elicitation round-trip, on a channel the model never
 writes to, so a `true` originated with the person at the keyboard:
 
@@ -142,6 +152,7 @@ writes to, so a `true` originated with the person at the keyboard:
 | `plunk_bulk_delete_campaigns` / `_workflows` / `_templates` / `_contacts` | always |
 | `plunk_bulk_unsubscribe_contacts` | always |
 | `plunk_cancel_all_workflow_executions` | always |
+| `plunk_delete_domain` | always |
 
 The prompt is built from what the API reports, not from what the model claims — asking to send a
 campaign fetches its name, subject and real audience size first, so the blast radius in the prompt is
@@ -169,28 +180,30 @@ variable and lose the gate altogether. The table lives in
 in the public slot, or a non-absolute API URL each exit with an explanation instead of letting every
 tool 401 one call at a time.
 
-The full classification lives in [`src/annotations.ts`](src/annotations.ts) — one table, 94 rows, so
+The full classification lives in [`src/annotations.ts`](src/annotations.ts) — one table, 103 rows, so
 the security posture of the server can be read in one screen.
 
-An API key still grants full read and write access to its project. Use a separate Plunk project for
-anything you would not want an agent to change.
+A Plunk key may be limited to some resources (for example `contacts: read`) and some sending domains.
+When a tool needs more, Plunk refuses with a message naming the permission, and the model sees that
+message. A key with full access still grants full read and write access to its project, so use a
+separate Plunk project, or a limited key, for anything you would not want an agent to change.
 
 ## What's in the box
 
-94 tools across 11 categories — 40 read-only, 54 mutating. At startup, the MCP probes one endpoint per category and only registers tools whose category responds — so on older `useplunk/plunk` releases, missing features are hidden rather than failing at call time.
+103 tools across 11 categories — 47 read-only, 56 mutating.
 
 | Category | Tools | Highlights |
 |---|---|---|
-| Transactional | 3 | `send_transactional`, `track_event`, `verify_email` |
-| Contacts | 19 | CRUD, bulk import/subscribe/unsubscribe/delete, custom field management |
-| Campaigns | 15 | Full lifecycle: create, update, send, cancel, test, stats |
+| Transactional | 7 | `send_transactional` (now or scheduled, optionally throttled), get, reschedule and cancel a scheduled email, `track_event`, `verify_email` |
+| Contacts | 19 | CRUD, CSV import, bulk subscribe/unsubscribe/delete, snooze, custom field management |
+| Campaigns | 15 | Full lifecycle: create, update, send, cancel, test, archive, stats, bounce and unsubscribe lists |
 | Segments | 10 | Dynamic + static segments, member management, recompute |
 | Templates | 8 | Reusable email templates referenced from sends/campaigns/workflows |
-| Workflows | 19 | Steps, transitions, executions — the whole automation builder |
+| Workflows | 19 | Steps, transitions, executions, entry throttling — the whole automation builder |
 | Events | 6 | Read API: history, stats, names, usage, delete |
-| Domains | 4 | Add, verify, delete sending domains |
+| Domains | 5 | Add, verify, delete sending domains; DKIM/DMARC status |
 | Activity | 5 | Activity feed, stats, upcoming sends |
-| Analytics | 4 | Timeseries, top campaigns, top events |
+| Analytics | 8 | Overview, timeseries, leaderboard, deliverability, link clicks, engagement heatmap, audience growth, top events |
 | Uploads | 1 | Image uploads for templates and campaigns |
 
 Tool names follow `plunk_<verb>_<resource>`. Examples:
@@ -199,7 +212,7 @@ Tool names follow `plunk_<verb>_<resource>`. Examples:
 - `plunk_track_event` — fire an event (which then drives workflows and segment filters)
 - `plunk_create_workflow` + `plunk_add_workflow_step` + `plunk_start_workflow_execution`
 - `plunk_create_segment` (full filter-condition schema)
-- `plunk_get_analytics_timeseries`, `plunk_get_top_campaigns`
+- `plunk_get_analytics_overview`, `plunk_get_analytics_leaderboard`, `plunk_get_deliverability`
 
 Every tool has a typed input schema, a short title, and a structured description:
 
@@ -208,23 +221,45 @@ Every tool has a typed input schema, a short title, and a structured description
 **Not for:**  the sibling you probably wanted instead, and why
 **Returns:**  the shape of a success
 **Use when:** the situation that should make you reach for it
-**Note:**     version gates, limits, gotchas
+**Note:**     limits, gotchas
 ```
 
-With 94 tools the failure mode is not a model that cannot use a tool — it is a model that picks the
+With 103 tools the failure mode is not a model that cannot use a tool — it is a model that picks the
 wrong one of four that sound alike. `Not for` is the load-bearing field, and every tool has one:
 `plunk_delete_contact` points at `plunk_unsubscribe_contact`, `plunk_delete_campaign` at
 `plunk_cancel_campaign`, `plunk_send_campaign` at `plunk_test_campaign`. Those cross-references are
 checked by the test suite, so a pointer can never name a tool that does not exist.
 
-The descriptions cost roughly 38 KB of context when all 94 tools are registered. `PLUNK_READ_ONLY`
-cuts that to the 40 read tools if an agent only needs to look.
+The descriptions cost roughly 44 KB of context when all 103 tools are registered. `PLUNK_READ_ONLY`
+cuts that to the 47 read tools if an agent only needs to look. Lists of templates and campaigns leave
+out the HTML bodies, which `plunk_get_template` and `plunk_get_campaign` return, so browsing them does
+not fill the context with markup.
 
-## Capability detection, briefly
+## Upgrading from 2.x
 
-On startup the MCP makes one probe request per tool family to see what your instance answers. If `/templates` 404s, the seven template tools are hidden for the rest of the session. If `/workflows` answers, the sixteen workflow tools are registered.
+3.0 requires Plunk v0.20.0 or newer and breaks these:
 
-The point is to keep Claude from confidently invoking endpoints that don't exist on your specific Plunk version. The probe takes one round trip per family at startup, then nothing.
+- **Analytics tools changed.** `plunk_get_top_campaigns` and `plunk_get_campaign_breakdown` are gone,
+  because Plunk removed their endpoints; `plunk_get_analytics_leaderboard` replaces both.
+  `plunk_get_analytics_timeseries` and `plunk_get_top_events` take `from`, `to`, `tz` and `stream`;
+  the old `interval` was ignored by Plunk and is gone.
+- **`plunk_list_contacts`** filters with `status` (subscribed, snoozed, unsubscribed) instead of
+  `subscribed`, and pages by `cursor` only. `page` and the `alphabetical`/`latest` sorts are gone;
+  Plunk had stopped reading them.
+- **`plunk_get_activity`** takes `types` (a list), `contactId`, `startDate`, `endDate` and `cursor`.
+  The old `type` and `page` were ignored by Plunk.
+- **`plunk_list_domains`** takes no `projectId`, and `plunk_add_domain` only needs it for a project
+  with no records yet. Both use the key's own project.
+- **`plunk_import_contacts`** takes `contacts` or `csv` and uploads a CSV file. It never worked
+  before: Plunk only accepts a file.
+- **`plunk_upload_image`** takes `image/png`, `image/jpeg`, `image/gif` or `image/webp`, and now
+  actually uploads.
+- **Template and campaign lists** no longer include bodies.
+- **Capability detection is gone**, and with it `PLUNK_SKIP_CAPABILITY_DETECTION`. Every tool is
+  registered, because v0.20 has every endpoint.
+
+Bulk subscribe, unsubscribe and delete of contacts were also refused by every Plunk release since
+v0.15 and now work.
 
 ## Migrating from legacy `driaug/plunk`
 
@@ -232,7 +267,7 @@ The legacy image exposes a smaller, different API. This MCP won't fully work aga
 
 1. Stand up `ghcr.io/useplunk/plunk:latest` on a separate host or subdomain. Don't disrupt your existing sender. The official guide is at [docs.useplunk.com/self-hosting/introduction](https://docs.useplunk.com/self-hosting/introduction).
 2. Re-create your project on the new instance. Grab a fresh `sk_*` API key. The schemas differ; there's no in-place upgrade.
-3. Export contacts from legacy (CSV from the dashboard). Import on the new instance via `plunk_import_contacts`.
+3. Export contacts from legacy (CSV from the dashboard). Import on the new instance via `plunk_import_contacts`, which takes the CSV as it is.
 4. Re-create campaigns and templates. Workflows and segments are entirely new on the modern codebase.
 5. Repoint your apps to the new host. Decommission legacy.
 

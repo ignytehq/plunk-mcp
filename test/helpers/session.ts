@@ -46,7 +46,6 @@ export class Session {
     this.proc = spawn("node", [ENTRY, ...(opts.args ?? [])], {
       env: {
         ...process.env,
-        PLUNK_SKIP_CAPABILITY_DETECTION: "true",
         PLUNK_API_KEY: "sk_test",
         // Unroutable on purpose: no test may depend on a reachable Plunk.
         PLUNK_API_URL: "http://127.0.0.1:9",
@@ -152,7 +151,7 @@ export function expectStartupFailure(
 ): Promise<{ code: number | null; stderr: string }> {
   return new Promise((resolve) => {
     const proc = spawn("node", [ENTRY, ...args], {
-      env: { ...process.env, PLUNK_SKIP_CAPABILITY_DETECTION: "true", ...env },
+      env: { ...process.env, ...env },
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stderr = "";

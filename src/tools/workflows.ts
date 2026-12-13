@@ -5,12 +5,31 @@ import { enc } from "../types.js";
 
 const Id = z.object({ id: z.string().describe("Workflow UUID") });
 
+const Throttle = z
+  .union([
+    z.string(),
+    z.object({
+      window: z.string().optional(),
+      key: z
+        .string()
+        .max(255)
+        .optional()
+        .describe("A field that splits the limit, such as 'event.orgId', 'data.plan' or 'contact.email'."),
+    }),
+    z.null(),
+  ])
+  .optional()
+  .describe(
+    "Let a contact into this workflow at most once per window: a duration such as '24h' or '7d' (1 minute to 365 days), or {window, key} to count separately per value of a field. null turns it off. Needs allowReentry true.",
+  );
+
 const Create = z.object({
   name: z.string(),
   description: z.string().optional(),
   eventName: z.string().describe("Event that triggers the workflow (e.g. 'user-signup')."),
   allowReentry: z.boolean().optional().describe("Allow a contact to enter the workflow more than once."),
   enabled: z.boolean().optional(),
+  throttle: Throttle,
 });
 
 const Update = z.object({
@@ -21,6 +40,7 @@ const Update = z.object({
   triggerConfig: z.record(z.string(), z.any()).optional(),
   enabled: z.boolean().optional(),
   allowReentry: z.boolean().optional(),
+  throttle: Throttle,
 });
 
 const AddStep = z.object({
@@ -40,7 +60,7 @@ const AddStep = z.object({
   name: z.string(),
   position: z.record(z.string(), z.any()).describe("UI position (e.g. {x, y})"),
   config: z.record(z.string(), z.any()).describe(
-    "Step-type-specific config. SEND_EMAIL: { templateId, recipient: { type: 'CONTACT' | 'CUSTOM', customEmail? } }. DELAY: { amount, unit: 'minutes'|'hours'|'days' } (max 365 days). WAIT_FOR_EVENT: { eventName, timeout? }. CONDITION: { field, operator, value? } or multi-branch shape. WEBHOOK: { url, method, headers?, body? } — url/headers/body support template variable interpolation (e.g. {{contact.email}}) on v0.12+. UPDATE_CONTACT: { updates?: {...}, subscriptionAction?: 'none'|'subscribe'|'unsubscribe' } — subscriptionAction lets a workflow change subscription state; at least one of updates or subscriptionAction is required.",
+    "Step-type-specific config. SEND_EMAIL: { templateId, recipient: { type: 'CONTACT' | 'CUSTOM', customEmail? } }. DELAY: { amount, unit: 'minutes'|'hours'|'days' } (max 365 days). WAIT_FOR_EVENT: { eventName, timeout? }. CONDITION: { field, operator, value? } or multi-branch shape. WEBHOOK: { url, method, headers?, body? } — url/headers/body support template variable interpolation (e.g. {{contact.email}}). UPDATE_CONTACT: { updates?: {...}, subscriptionAction?: 'none'|'subscribe'|'unsubscribe' } — subscriptionAction lets a workflow change subscription state; at least one of updates or subscriptionAction is required.",
   ),
   templateId: z.guid().optional().describe("Email template UUID, for SEND_EMAIL steps."),
   autoConnect: z.boolean().optional(),
@@ -206,7 +226,7 @@ export const workflowTools: ToolDef[] = [
       useWhen:
         "Reworking an automation without disturbing the one currently running.",
       note:
-        "Requires Plunk v0.11+. The copy is created disabled and with no execution state, so it cannot start sending by accident.",
+        "The copy is created disabled and with no execution state, so it cannot start sending by accident.",
     }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/workflows/${enc(id)}/duplicate`),
@@ -224,7 +244,7 @@ export const workflowTools: ToolDef[] = [
       useWhen:
         "Clearing out abandoned automations.",
       note:
-        "Requires Plunk v0.12+. Asks for confirmation before running.",
+        "Asks for confirmation before running.",
     }),
     schema: BulkDelete,
     handler: (args, plunk) => plunk.post(`/workflows/bulk-update`, { ...args, delete: true }),
@@ -242,7 +262,7 @@ export const workflowTools: ToolDef[] = [
       useWhen:
         "Building out what an automation does, one step at a time.",
       note:
-        "DELAY is capped at 365 days. WEBHOOK url, headers and body interpolate template variables on v0.12+. UPDATE_CONTACT accepts subscriptionAction to change subscription state as part of the step.",
+        "DELAY is capped at 365 days. WEBHOOK url, headers and body interpolate template variables. UPDATE_CONTACT accepts subscriptionAction to change subscription state as part of the step.",
     }),
     schema: AddStep,
     handler: ({ id, ...body }, plunk) => plunk.post(`/workflows/${enc(id)}/steps`, body),
@@ -311,7 +331,7 @@ export const workflowTools: ToolDef[] = [
       useWhen:
         "Slotting a step into a workflow that already runs. This is safer than deleting a connection and rebuilding it by hand, because the graph is never left broken partway through.",
       note:
-        "Requires Plunk v0.13+. Plunk validates the resulting connections, so a change that would strand contacts is rejected rather than half-applied.",
+        "Plunk validates the resulting connections, so a change that would strand contacts is rejected rather than half-applied.",
     }),
     schema: InsertStep,
     handler: ({ id, transitionId, ...body }, plunk) =>

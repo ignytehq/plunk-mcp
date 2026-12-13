@@ -2,6 +2,16 @@ import { z } from "zod";
 import type { ToolDef } from "../types.js";
 import { describe } from "../describe.js";
 import { enc } from "../types.js";
+import { withoutBodies } from "../lists.js";
+
+const ListQuery = z.object({
+  search: z.string().optional().describe("Filter by name or subject."),
+  type: z.enum(["TRANSACTIONAL", "MARKETING", "HEADLESS"]).optional(),
+  page: z.number().int().min(1).optional().describe("Default 1."),
+  pageSize: z.number().int().min(1).max(100).optional().describe("Default 20."),
+  sort: z.enum(["name", "createdAt", "updatedAt"]).optional().describe("Default: newest first."),
+  dir: z.enum(["asc", "desc"]).optional(),
+});
 
 const Id = z.object({ id: z.string().describe("Template UUID") });
 
@@ -38,16 +48,21 @@ export const templateTools: ToolDef[] = [
     title: "List templates",
     description: describe({
       purpose:
-        "List every reusable email template in the project, with its id, name and subject.",
+        "List the project's reusable email templates, with their ids, names, subjects and types.",
       notFor:
-        "Finding out where a template is used — that is plunk_get_template_usage. This returns the templates themselves, not their bodies in full.",
+        "A template's HTML (plunk_get_template) or where it is used (plunk_get_template_usage).",
       returns:
-        "All templates with ids, names and subjects.",
+        "A page of templates without their bodies, and the total, so further pages can be asked for.",
       useWhen:
         "You need a template id to reference from a send, campaign or workflow step, or the user asks what templates exist.",
     }),
-    schema: z.object({}),
-    handler: (_args, plunk) => plunk.get("/templates"),
+    schema: ListQuery,
+    handler: async (args, plunk) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(args)) if (v !== undefined) qs.set(k, String(v));
+      const q = qs.toString();
+      return withoutBodies(await plunk.get(`/templates${q ? `?${q}` : ""}`), "plunk_get_template");
+    },
   },
   {
     name: "plunk_get_template",
@@ -144,7 +159,7 @@ export const templateTools: ToolDef[] = [
       useWhen:
         "Clearing out many templates at once, typically after an audit.",
       note:
-        "Requires Plunk v0.12+. Atomic: if any template in the batch is still referenced by a campaign or workflow, none are deleted. Asks for confirmation before running.",
+        "Atomic: if any template in the batch is still referenced by a campaign or workflow, none are deleted. Asks for confirmation before running.",
     }),
     schema: BulkDelete,
     handler: (args, plunk) => plunk.post(`/templates/bulk-update`, { ...args, delete: true }),

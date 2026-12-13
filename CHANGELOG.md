@@ -5,7 +5,66 @@ All notable changes to `@ignytehq/plunk-mcp` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.0.0] - unreleased
+## [3.0.0] - unreleased
+
+Requires **Plunk v0.20.0 or newer**. Plunk v0.20 rewrote its analytics API and removed three of the
+endpoints 2.x called, so this release is built against v0.20 and drops support for older Plunk. Stay
+on 2.x (`@ignytehq/plunk-mcp@2`) for those.
+
+### Added
+- **Several projects from one server.** Set `PLUNK_API_KEY_1`, `PLUNK_API_KEY_2`, … (and optionally
+  `PLUNK_PROJECT_NAME_<n>` and `PLUNK_PUBLIC_KEY_<n>`). Every tool then takes a required `project`
+  argument, by number or name; an unknown one is refused with the valid choices, and confirmation
+  prompts name the project. Unnamed projects are shown to the model with their verified sending
+  domains. A single `PLUNK_API_KEY` works as before.
+- **Scheduled email.** `plunk_send_transactional` takes `delivery.at` (up to 30 days ahead) and
+  `delivery.throttle` (at most once per window, per recipient or per project). New:
+  `plunk_get_email`, `plunk_get_email_body`, `plunk_reschedule_email`, `plunk_cancel_email`.
+  `plunk_list_upcoming_sends` takes `limit` and `daysAhead` and lists scheduled transactional email.
+- **New analytics**, on v0.20's endpoints: `plunk_get_analytics_overview`,
+  `plunk_get_analytics_leaderboard` (campaigns, templates or workflows), `plunk_get_deliverability`,
+  `plunk_get_link_clicks`, `plunk_get_engagement_heatmap`, `plunk_get_audience_growth`. All take
+  `from`, `to`, `tz` and `stream`, and return the previous period beside the current one.
+- `plunk_get_domain_authentication`: DKIM, MAIL FROM and DMARC status per sending domain.
+- Workflow `throttle` on `plunk_create_workflow` and `plunk_update_workflow`.
+- `plunk_list_templates` takes `search`, `type`, `page`, `pageSize`, `sort` and `dir`; it returned
+  only the first 20 before.
+- `plunk_list_campaign_recipients` lists unsubscribes as well as bounces and complaints.
+
+### Fixed
+- **Bulk subscribe, unsubscribe and delete of contacts** sent no `mode`, and Plunk has refused that
+  since v0.15. They work now.
+- **`plunk_import_contacts`** sent JSON to an endpoint that only takes a file. It now uploads a CSV,
+  built from `contacts` or passed through from `csv`.
+- **`plunk_upload_image`** sent JSON to an endpoint that only takes a file. It now uploads the image.
+- **`plunk_get_activity`** sent `type` and `page`, which Plunk ignored, so filters and paging silently
+  did nothing.
+- **`plunk_list_domains`** and **`plunk_add_domain`** required a project UUID the key already
+  implies. Both now use the key's own project.
+
+### Changed
+- Template and campaign lists leave out HTML bodies, which made them very large. `plunk_get_template`
+  and `plunk_get_campaign` return them.
+- Plunk version notes (`Plunk v0.12+` and so on) are gone from tool descriptions, since every
+  supported Plunk has every feature.
+
+### Breaking
+- **Plunk v0.20.0 or newer required.**
+- `plunk_get_top_campaigns` and `plunk_get_campaign_breakdown` removed: their endpoints are gone.
+  Use `plunk_get_analytics_leaderboard`.
+- `plunk_get_analytics_timeseries` and `plunk_get_top_events` take `from`/`to`/`tz`/`stream`;
+  `interval` removed.
+- `plunk_list_contacts`: `subscribed` replaced by `status`; `page` and the `alphabetical`/`latest`
+  sorts removed.
+- `plunk_get_activity`: `type` and `page` replaced by `types` and `cursor`.
+- `plunk_list_domains` takes no arguments; `plunk_add_domain`'s `projectId` is optional.
+- `plunk_import_contacts` takes `contacts` or `csv`.
+- `plunk_upload_image`'s `contentType` is limited to PNG, JPEG, GIF and WebP.
+- Capability detection removed, with `PLUNK_SKIP_CAPABILITY_DETECTION`.
+- Numbered keys take precedence: with any `PLUNK_API_KEY_<n>` set, `PLUNK_API_KEY` and
+  `PLUNK_MCP_API_KEY` are ignored (with a warning) and `PLUNK_PUBLIC_KEY` is refused.
+
+## [2.0.0] - 2026-09-28
 
 Migrated to the v2 MCP SDK, plus a safety model and a long-standing default-URL bug.
 

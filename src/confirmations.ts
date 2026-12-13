@@ -77,10 +77,12 @@ export const CONFIRMATIONS: Record<string, ConfirmationBuilder> = {
     if (addresses.length <= 1) {
       return null;
     }
-    return (
-      `Send this email to ${plural(addresses.length, "recipient")} ` +
-      `(${preview(addresses)})? This cannot be undone.`
-    );
+    const at = args.delivery?.at;
+    return at
+      ? `Schedule this email to ${plural(addresses.length, "recipient")} (${preview(addresses)}) ` +
+          `for ${at}? It can be cancelled until it goes out.`
+      : `Send this email to ${plural(addresses.length, "recipient")} ` +
+          `(${preview(addresses)})? This cannot be undone.`;
   },
 
   // ── bulk operations ─────────────────────────────────────────────────────

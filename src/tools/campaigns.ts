@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ToolDef } from "../types.js";
 import { describe } from "../describe.js";
 import { enc } from "../types.js";
+import { withoutBodies } from "../lists.js";
 
 const Id = z.object({ id: z.string().describe("Campaign UUID") });
 
@@ -59,7 +60,7 @@ const Test = z.object({
 
 const Recipients = z.object({
   id: z.string().describe("Campaign UUID."),
-  type: z.enum(["bounced", "complained"]).optional().describe(
+  type: z.enum(["bounced", "complained", "unsubscribed"]).optional().describe(
     "Which recipients to list. Defaults to bounced.",
   ),
   limit: z.number().int().min(1).max(100).optional().describe("Per page, max 100."),
@@ -79,11 +80,11 @@ const ListQuery = z.object({
   status: z.enum(["DRAFT", "SCHEDULED", "SENDING", "SENT", "CANCELLED"]).optional(),
   search: z.string().optional().describe("Filter by name or subject."),
   archived: z.boolean().optional().describe(
-    "true lists archived campaigns instead of the default list. Plunk v0.15+.",
+    "true lists archived campaigns instead of the default list.",
   ),
-  page: z.number().int().optional(),
-  pageSize: z.number().int().optional(),
-  sort: z.enum(["name", "createdAt", "status"]).optional(),
+  page: z.number().int().min(1).optional().describe("Default 1."),
+  pageSize: z.number().int().min(1).max(100).optional().describe("Default 20."),
+  sort: z.enum(["name", "createdAt", "updatedAt", "status"]).optional().describe("Default: newest first."),
   dir: z.enum(["asc", "desc"]).optional(),
 });
 
@@ -101,14 +102,14 @@ export const campaignTools: ToolDef[] = [
       useWhen:
         "You need a campaign id, or the user asks what campaigns exist or what is scheduled.",
       note:
-        "Archived campaigns are hidden by default; pass archived true to see them. Search, sort and the archived filter require Plunk v0.15+.",
+        "Archived campaigns are hidden by default; pass archived true to see them.",
     }),
     schema: ListQuery,
-    handler: (args, plunk) => {
+    handler: async (args, plunk) => {
       const qs = new URLSearchParams();
       for (const [k, v] of Object.entries(args)) if (v !== undefined) qs.set(k, String(v));
       const q = qs.toString();
-      return plunk.get(`/campaigns${q ? `?${q}` : ""}`);
+      return withoutBodies(await plunk.get(`/campaigns${q ? `?${q}` : ""}`), "plunk_get_campaign");
     },
   },
   {
@@ -206,7 +207,7 @@ export const campaignTools: ToolDef[] = [
       useWhen:
         "Clearing out accumulated drafts.",
       note:
-        "Requires Plunk v0.12+. Only draft campaigns can be bulk-deleted. Asks for confirmation before running.",
+        "Only draft campaigns can be bulk-deleted. Asks for confirmation before running.",
     }),
     schema: BulkDelete,
     handler: (args, plunk) => plunk.post(`/campaigns/bulk-update`, { ...args, delete: true }),
@@ -223,7 +224,7 @@ export const campaignTools: ToolDef[] = [
       useWhen:
         "Tidying up finished or abandoned campaigns without losing the record of how they did.",
       note:
-        "Requires Plunk v0.15+. Fully reversible with plunk_unarchive_campaign. Scheduled and sending campaigns cannot be archived, since they still need attention.",
+        "Fully reversible with plunk_unarchive_campaign. Scheduled and sending campaigns cannot be archived, since they still need attention.",
     }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/campaigns/${enc(id)}/archive`),
@@ -237,7 +238,6 @@ export const campaignTools: ToolDef[] = [
         "Recovering a deleted campaign. Deletion is permanent; only archiving can be undone.",
       returns: "The restored campaign.",
       useWhen: "An archived campaign is needed again, to review or to duplicate.",
-      note: "Requires Plunk v0.15+.",
     }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/campaigns/${enc(id)}/unarchive`),
@@ -252,7 +252,7 @@ export const campaignTools: ToolDef[] = [
       returns: "The outcome of the batch.",
       useWhen: "Clearing a backlog of finished campaigns out of the way in bulk.",
       note:
-        "Requires Plunk v0.15+. Reversible: pass archived false to restore. No confirmation is asked because nothing is lost.",
+        "Reversible: pass archived false to restore. No confirmation is asked because nothing is lost.",
     }),
     schema: BulkArchive,
     handler: (args, plunk) => plunk.post(`/campaigns/bulk-update`, args),
@@ -262,14 +262,14 @@ export const campaignTools: ToolDef[] = [
     title: "Campaign bounces and complaints",
     description: describe({
       purpose:
-        "List the individual recipients whose mail bounced, or who marked a campaign as spam.",
+        "List the individual recipients whose mail bounced, who marked a campaign as spam, or who unsubscribed from it.",
       notFor:
         "The totals, which are in plunk_get_campaign_stats. This names the actual addresses behind those numbers.",
       returns: "A page of recipients with a cursor for the next page.",
       useWhen:
         "A campaign shows a worrying bounce or complaint rate and you need to see who, so the addresses can be cleaned up.",
       note:
-        "Requires Plunk v0.15+. Capped at 100 per page. Repeated bounces and complaints are what damage a sending domain's reputation, so act on these rather than just reading them.",
+        "Capped at 100 per page. Repeated bounces and complaints are what damage a sending domain's reputation, so act on these rather than just reading them.",
     }),
     schema: Recipients,
     handler: ({ id, ...q }, plunk) => {
@@ -312,7 +312,7 @@ export const campaignTools: ToolDef[] = [
       useWhen:
         "A send was started in error, or a scheduled send should no longer happen.",
       note:
-        "Only stops recipients not yet reached; delivered mail cannot be recalled. On Plunk v0.15+ a cancelled campaign returns to an editable draft, so it can be fixed and sent again.",
+        "Only stops recipients not yet reached; delivered mail cannot be recalled. A cancelled campaign returns to an editable draft, so it can be fixed and sent again.",
     }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/campaigns/${enc(id)}/cancel`),
@@ -340,7 +340,7 @@ export const campaignTools: ToolDef[] = [
       purpose:
         "Delivery and engagement figures for one campaign: sends, opens, clicks, bounces and complaints.",
       notFor:
-        "A campaign's content or audience settings (plunk_get_campaign), or a comparison across campaigns (plunk_get_top_campaigns).",
+        "A campaign's content or audience settings (plunk_get_campaign), or a comparison across campaigns (plunk_get_analytics_leaderboard).",
       returns:
         "Counts and rates for this campaign.",
       useWhen:

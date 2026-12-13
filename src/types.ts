@@ -26,26 +26,6 @@ export type ToolDef = {
   handler: (args: any, plunk: PlunkClient) => Promise<unknown>;
   /** Filled in centrally from the table in annotations.ts. */
   annotations?: ToolAnnotations;
-  /**
-   * Capability family this tool belongs to. At startup, the server probes one
-   * endpoint per family; tools whose family 404s are hidden so Claude only
-   * sees tools that work on the current Plunk instance.
-   * "core" = always available (transactional, contacts, campaigns).
-   */
-  capability?:
-    | "core"
-    | "campaigns"
-    | "templates"
-    | "segments"
-    | "workflows"
-    | "events_read"
-    | "domains"
-    | "activity"
-    | "analytics"
-    | "uploads"
-    | "contacts_bulk"
-    | "contacts_fields"
-    | "verify";
 };
 
 export const enc = (s: string) => encodeURIComponent(s);

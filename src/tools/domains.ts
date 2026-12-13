@@ -3,13 +3,12 @@ import type { ToolDef } from "../types.js";
 import { describe } from "../describe.js";
 import { enc } from "../types.js";
 
-const ProjectId = z.object({
-  projectId: z.guid().describe("Plunk project UUID. Find it in the dashboard URL or under project settings."),
-});
-
 const Create = z.object({
-  projectId: z.guid(),
   domain: z.string().describe("Bare domain name, e.g. 'mail.example.com'."),
+  projectId: z
+    .guid()
+    .optional()
+    .describe("Only needed for a project with no contacts, templates, segments or campaigns yet, whose id cannot be read from the API. It is in the dashboard URL."),
 });
 
 const Id = z.object({ id: z.string().describe("Domain UUID") });
@@ -27,11 +26,10 @@ export const domainTools: ToolDef[] = [
         "Domains with their verification status and DNS records.",
       useWhen:
         "Before sending, to confirm the from address sits on a verified domain.",
-      note:
-        "Requires the project UUID, which is not derivable from the API key. It is in the dashboard URL.",
     }),
-    schema: ProjectId,
-    handler: ({ projectId }, plunk) => plunk.get(`/domains/project/${enc(projectId)}`),
+    schema: z.object({}),
+    // Plunk ignores the path segment and uses the key's own project.
+    handler: (_args, plunk) => plunk.get("/domains/project/current"),
   },
   {
     name: "plunk_add_domain",
@@ -49,7 +47,30 @@ export const domainTools: ToolDef[] = [
         "Adding a domain via an API key skips the admin-role check the dashboard applies, so this grants authority a non-admin project member does not have.",
     }),
     schema: Create,
-    handler: (args, plunk) => plunk.post("/domains", args),
+    // Plunk adds the domain to the key's own project, but its body schema still
+    // requires a well-formed projectId, so send the real one.
+    handler: async ({ domain, projectId }, plunk) => {
+      const id = projectId ?? (await plunk.projectId());
+      if (!id) {
+        throw new Error(
+          "Could not read this project's id from the API because it has no records yet. Pass projectId, from the dashboard URL.",
+        );
+      }
+      return plunk.post("/domains", { projectId: id, domain });
+    },
+  },
+  {
+    name: "plunk_get_domain_authentication",
+    title: "Domain authentication",
+    description: describe({
+      purpose: "Report DKIM, custom MAIL FROM and DMARC status for each of the project's sending domains.",
+      notFor:
+        "Re-running DNS verification (plunk_verify_domain) or bounce and complaint rates (plunk_get_deliverability).",
+      returns: "Per-domain authentication status, keyed by domain id.",
+      useWhen: "Mail lands in spam, or before a large send, to confirm the sending domain is fully authenticated.",
+    }),
+    schema: z.object({}),
+    handler: (_args, plunk) => plunk.get("/domains/project/current/authentication"),
   },
   {
     name: "plunk_verify_domain",

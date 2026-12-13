@@ -3,10 +3,12 @@ import type { ToolDef } from "../types.js";
 import { describe } from "../describe.js";
 
 const UploadImage = z.object({
-  filename: z.string(),
-  contentType: z.string().describe("MIME type, e.g. 'image/png'"),
-  content: z.string().describe("Base64-encoded image bytes."),
-}).passthrough();
+  filename: z.string().describe("File name with extension, e.g. 'header.png'."),
+  contentType: z
+    .enum(["image/png", "image/jpeg", "image/gif", "image/webp"])
+    .describe("The image's MIME type. Plunk checks it against the file's own bytes."),
+  content: z.string().describe("Base64-encoded image bytes, at most 10 MB once decoded."),
+});
 
 export const uploadTools: ToolDef[] = [
   {
@@ -23,6 +25,12 @@ export const uploadTools: ToolDef[] = [
         "A template or campaign body needs an image that is not already hosted somewhere public.",
     }),
     schema: UploadImage,
-    handler: (args, plunk) => plunk.post("/uploads/image", args),
+    handler: ({ filename, contentType, content }, plunk) => {
+      const bytes = Buffer.from(content.replace(/^data:[^;]+;base64,/, ""), "base64");
+      if (bytes.length === 0) {
+        throw new Error("`content` decoded to nothing. Pass the image as base64.");
+      }
+      return plunk.upload("/uploads/image", "image", bytes, filename, contentType);
+    },
   },
 ];

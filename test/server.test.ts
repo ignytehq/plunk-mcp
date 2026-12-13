@@ -221,3 +221,54 @@ describe("startup validation", () => {
     );
   });
 });
+
+describe("several projects", () => {
+  const MULTI = {
+    PLUNK_API_KEY_1: "sk_one",
+    PLUNK_API_KEY_2: "sk_two",
+    PLUNK_PROJECT_NAME_2: "Newsletter",
+  };
+
+  it("adds a required project argument to every tool", async () => {
+    await withSession({ env: MULTI }, async (s) => {
+      const tools = await s.listTools();
+      expect(tools).toHaveLength(TOTAL);
+      const missing = tools.filter((t) => !t.inputSchema?.required?.includes("project"));
+      expect(missing.map((t) => t.name)).toEqual([]);
+      expect(JSON.stringify(tools[0].inputSchema.properties.project)).toContain("newsletter");
+    });
+  });
+
+  it("takes no project argument with a single key", async () => {
+    await withSession({}, async (s) => {
+      const tools = await s.listTools();
+      expect(tools.filter((t) => t.inputSchema?.properties?.project)).toEqual([]);
+    });
+  });
+
+  it("refuses an unknown project and lists the valid ones", async () => {
+    await withSession({ env: MULTI }, async (s) => {
+      const res = await s.callTool("plunk_list_templates", { project: "nope" });
+      expect(res.result?.isError).toBe(true);
+      expect(Session.text(res)).toContain('Unknown project "nope"');
+      expect(Session.text(res)).toContain("newsletter");
+    });
+  });
+
+  it("accepts a project by number or by name", async () => {
+    await withSession({ env: MULTI }, async (s) => {
+      for (const project of [1, "2", "newsletter"]) {
+        const res = await s.callTool("plunk_list_templates", { project });
+        // Reached the handler, which failed at the unroutable URL.
+        expect(Session.text(res)).toMatch(/fetch failed|ECONNREFUSED|connect/i);
+      }
+    });
+  });
+
+  it("names the project in a confirmation prompt", async () => {
+    await withSession({ env: MULTI, era: "modern" }, async (s) => {
+      const res = await s.callTool(BULK.name, { ...BULK.args, project: "newsletter" });
+      expect(res.result.inputRequests[BULK.key].params.message).toMatch(/^\[newsletter\] /);
+    });
+  });
+});

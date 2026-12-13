@@ -5,19 +5,19 @@ import { enc } from "../types.js";
 
 const Id = z.object({ id: z.string().describe("Contact UUID") });
 const PublicId = z.object({
-  id: z.string().describe(
-    "Contact's PUBLIC id — the id embedded in unsubscribe links, distinct from the regular UUID. Get it from plunk_get_contact (returns it alongside the regular id).",
-  ),
+  id: z.string().describe("Contact UUID, the same id every other contact tool uses."),
 });
 
 const Pagination = z.object({
-  page: z.number().int().optional().describe("Legacy page-based pagination. Prefer `cursor`."),
-  cursor: z.string().optional().describe("Cursor-based pagination token from a previous response."),
-  limit: z.number().int().optional(),
+  cursor: z.string().optional().describe("From the previous page's response, to read the next page."),
+  limit: z.number().int().min(1).max(100).optional().describe("Default 20."),
   search: z.string().optional().describe("Case-insensitive substring match on email."),
-  subscribed: z.boolean().optional().describe("Filter by subscription state. Omit for both."),
-  sort: z.enum(["email", "createdAt", "alphabetical", "latest"]).optional().describe("Column to sort by. `email` and `createdAt` are v0.12+; `alphabetical` and `latest` are legacy aliases."),
-  dir: z.enum(["asc", "desc"]).optional().describe("Sort direction (used with `sort=email|createdAt`)."),
+  status: z
+    .enum(["subscribed", "snoozed", "unsubscribed"])
+    .optional()
+    .describe("Only contacts in this state. Omit for all. Snoozed contacts are subscribed but paused."),
+  sort: z.enum(["email", "createdAt"]).optional().describe("Default: newest first."),
+  dir: z.enum(["asc", "desc"]).optional(),
 });
 
 const Create = z.object({
@@ -50,13 +50,47 @@ const Lookup = z.object({
 
 const FieldRef = z.object({ field: z.string().describe("Custom field name") });
 
-const Import = z.object({
-  contacts: z.array(z.object({
-    email: z.string(),
-    subscribed: z.boolean().optional(),
-    data: z.record(z.string(), z.any()).optional(),
-  })).describe("Inline contact list (alternative to CSV)"),
-}).passthrough().describe("Import contacts. Plunk also accepts CSV upload variants — pass extra fields as needed.");
+const Import = z
+  .object({
+    contacts: z
+      .array(
+        z.object({
+          email: z.string(),
+          subscribed: z.boolean().optional(),
+          data: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+        }),
+      )
+      .min(1)
+      .optional()
+      .describe("Contacts to import. Sent to Plunk as a CSV file. Use this or `csv`, not both."),
+    csv: z
+      .string()
+      .optional()
+      .describe("A CSV file's text, with an `email` header and optionally `subscribed`; every other column becomes custom data."),
+  });
+
+/** RFC 4180 quoting: wrap in quotes when needed, double any quote inside. */
+const cell = (v: unknown): string => {
+  if (v === undefined || v === null) return "";
+  const s = String(v);
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/**
+ * Plunk imports CSV only. Its worker lowercases every header, takes `email`
+ * and `subscribed`, and stores every other column as custom data, so data keys
+ * arrive lowercased whatever case they were sent in.
+ */
+export function contactsToCsv(contacts: { email: string; subscribed?: boolean; data?: Record<string, unknown> }[]): string {
+  const keys = [...new Set(contacts.flatMap((c) => Object.keys(c.data ?? {})))]
+    .filter((k) => !["email", "subscribed"].includes(k.toLowerCase()));
+  const withSubscribed = contacts.some((c) => c.subscribed !== undefined);
+  const header = ["email", ...(withSubscribed ? ["subscribed"] : []), ...keys];
+  const rows = contacts.map((c) =>
+    [c.email, ...(withSubscribed ? [c.subscribed] : []), ...keys.map((k) => c.data?.[k])].map(cell).join(","),
+  );
+  return [header.map(cell).join(","), ...rows].join("\r\n") + "\r\n";
+}
 
 const JobId = z.object({ jobId: z.string() });
 
@@ -74,7 +108,7 @@ export const contactTools: ToolDef[] = [
       useWhen:
         "Exploring who is in the project, or finding a contact whose exact address you do not have.",
       note:
-        "Prefer narrowing with search or subscribed over paging through everything. The subscribed filter and sorting require Plunk v0.12+.",
+        "Prefer narrowing with search or status over paging through everything.",
     }),
     schema: Pagination,
     handler: (args, plunk) => {
@@ -119,7 +153,7 @@ export const contactTools: ToolDef[] = [
       useWhen:
         "Adding a single person, or ensuring one exists before acting on them.",
       note:
-        "Emails are normalised server-side for case and whitespace on Plunk v0.12+.",
+        "Emails are normalised server-side for case and whitespace on",
     }),
     schema: Create,
     handler: (args, plunk) => plunk.post("/contacts", args),
@@ -205,7 +239,7 @@ export const contactTools: ToolDef[] = [
       useWhen:
         "Someone wants a rest from your email rather than to leave. Offering this instead of unsubscribing keeps the relationship and avoids a spam complaint.",
       note:
-        "Requires Plunk v0.15+. While snoozed the contact counts as unsubscribed and is excluded from every send. Durations: 2_weeks, 1_month, 6_months, 1_year.",
+        "While snoozed the contact counts as unsubscribed and is excluded from every send. Durations: 2_weeks, 1_month, 6_months, 1_year.",
     }),
     schema: Snooze,
     handler: ({ id, duration }, plunk) =>
@@ -226,7 +260,6 @@ export const contactTools: ToolDef[] = [
     }),
     schema: Lookup,
     handler: (args, plunk) => plunk.post("/contacts/lookup", args),
-    capability: "contacts_bulk",
   },
   {
     name: "plunk_import_contacts",
@@ -241,11 +274,18 @@ export const contactTools: ToolDef[] = [
       useWhen:
         "Loading a list from elsewhere.",
       note:
-        "Only import addresses that consented to hear from you. Importing an unconsented list is how a sending domain gets burned.",
+        "Only import addresses that consented to hear from you. Importing an unconsented list is how a sending domain gets burned. Existing contacts are updated, not duplicated. Custom data keys are stored lowercased, and every value arrives as text.",
     }),
     schema: Import,
-    handler: (args, plunk) => plunk.post("/contacts/import", args),
-    capability: "contacts_bulk",
+    handler: ({ contacts, csv }, plunk) => {
+      // Checked here, not with .refine(): a refined schema cannot be extended
+      // with the `project` argument in multi-project mode.
+      if (Boolean(contacts) === Boolean(csv)) {
+        throw new Error("Pass exactly one of `contacts` or `csv`.");
+      }
+      const text = csv ?? contactsToCsv(contacts);
+      return plunk.upload("/contacts/import", "file", new TextEncoder().encode(text), "contacts.csv", "text/csv");
+    },
   },
   {
     name: "plunk_get_import_status",
@@ -262,7 +302,6 @@ export const contactTools: ToolDef[] = [
     }),
     schema: JobId,
     handler: ({ jobId }, plunk) => plunk.get(`/contacts/import/${enc(jobId)}`),
-    capability: "contacts_bulk",
   },
   {
     name: "plunk_bulk_subscribe_contacts",
@@ -278,8 +317,7 @@ export const contactTools: ToolDef[] = [
         "Correcting a mistaken mass unsubscribe, or migrating consent recorded elsewhere.",
     }),
     schema: BulkIds,
-    handler: (args, plunk) => plunk.post("/contacts/bulk-subscribe", args),
-    capability: "contacts_bulk",
+    handler: (args, plunk) => plunk.post("/contacts/bulk-subscribe", { mode: "ids", ...args }),
   },
   {
     name: "plunk_bulk_unsubscribe_contacts",
@@ -297,8 +335,7 @@ export const contactTools: ToolDef[] = [
         "Asks for confirmation before running.",
     }),
     schema: BulkIds,
-    handler: (args, plunk) => plunk.post("/contacts/bulk-unsubscribe", args),
-    capability: "contacts_bulk",
+    handler: (args, plunk) => plunk.post("/contacts/bulk-unsubscribe", { mode: "ids", ...args }),
   },
   {
     name: "plunk_bulk_delete_contacts",
@@ -316,8 +353,7 @@ export const contactTools: ToolDef[] = [
         "Asks for confirmation before running.",
     }),
     schema: BulkIds,
-    handler: (args, plunk) => plunk.post("/contacts/bulk-delete", args),
-    capability: "contacts_bulk",
+    handler: (args, plunk) => plunk.post("/contacts/bulk-delete", { mode: "ids", ...args }),
   },
   {
     name: "plunk_get_bulk_job_status",
@@ -334,7 +370,6 @@ export const contactTools: ToolDef[] = [
     }),
     schema: JobId,
     handler: ({ jobId }, plunk) => plunk.get(`/contacts/bulk/${enc(jobId)}`),
-    capability: "contacts_bulk",
   },
   {
     name: "plunk_list_contact_fields",
@@ -351,7 +386,6 @@ export const contactTools: ToolDef[] = [
     }),
     schema: z.object({}),
     handler: (_args, plunk) => plunk.get("/contacts/fields"),
-    capability: "contacts_fields",
   },
   {
     name: "plunk_get_field_values",
@@ -368,7 +402,6 @@ export const contactTools: ToolDef[] = [
     }),
     schema: FieldRef,
     handler: ({ field }, plunk) => plunk.get(`/contacts/fields/${enc(field)}/values`),
-    capability: "contacts_fields",
   },
   {
     name: "plunk_get_field_usage",
@@ -385,7 +418,6 @@ export const contactTools: ToolDef[] = [
     }),
     schema: FieldRef,
     handler: ({ field }, plunk) => plunk.get(`/contacts/fields/${enc(field)}/usage`),
-    capability: "contacts_fields",
   },
   {
     name: "plunk_delete_contact_field",
@@ -402,6 +434,5 @@ export const contactTools: ToolDef[] = [
     }),
     schema: FieldRef,
     handler: ({ field }, plunk) => plunk.delete(`/contacts/fields/${enc(field)}`),
-    capability: "contacts_fields",
   },
 ];

@@ -63,9 +63,13 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   plunk_list_upcoming_sends: READ,
 
   // ── analytics ───────────────────────────────────────────────────────────
+  plunk_get_analytics_overview: READ,
   plunk_get_analytics_timeseries: READ,
-  plunk_get_top_campaigns: READ,
-  plunk_get_campaign_breakdown: READ,
+  plunk_get_analytics_leaderboard: READ,
+  plunk_get_deliverability: READ,
+  plunk_get_link_clicks: READ,
+  plunk_get_engagement_heatmap: READ,
+  plunk_get_audience_growth: READ,
   plunk_get_top_events: READ,
 
   // ── campaigns ───────────────────────────────────────────────────────────
@@ -114,6 +118,7 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
 
   // ── domains ─────────────────────────────────────────────────────────────
   plunk_list_domains: READ,
+  plunk_get_domain_authentication: READ,
   // GET that re-checks DNS. Changes verification state, nothing of the user's.
   plunk_verify_domain: READ,
   plunk_add_domain: CREATE,
@@ -152,6 +157,10 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   // ── transactional ───────────────────────────────────────────────────────
   plunk_verify_email: READ,
   plunk_send_transactional: SEND,
+  plunk_get_email: READ,
+  plunk_get_email_body: READ,
+  plunk_reschedule_email: UPDATE,
+  plunk_cancel_email: DESTROY,
   plunk_track_event: CREATE,
 
   // ── uploads ─────────────────────────────────────────────────────────────
