@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Checked
+- Release-watch rehearsal (v0.19.0 to v0.20.0): every flagged change was already handled in 3.0.0, so no
+  tool changed. `plunkTested` stays at 0.20.0.
+
 ### Added
 - `npm run api-diff` (`scripts/plunk-api-diff.mjs`): compares Plunk's API between two releases from its
   source and flags changes to endpoints the tools call. `package.json` now records `plunkTested`.
