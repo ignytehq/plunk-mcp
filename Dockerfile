@@ -3,7 +3,10 @@
 # plunk-mcp over Streamable HTTP. The same package also runs over stdio with
 # npx; this image is for serving it at a URL.
 
-FROM node:22-alpine AS build
+# The first two stages run on the build machine's own architecture. Their output
+# is plain JavaScript, the same for every platform, and npm under emulation can
+# crash and hang the build.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json ./
 # --ignore-scripts: `prepare` would run tsc before the sources are copied in.
@@ -12,7 +15,8 @@ COPY src ./src
 RUN npx tsc
 
 # Production dependencies only, installed here so the final image needs no npm.
-FROM node:22-alpine AS deps
+# None of them may contain native code: it would be built for the wrong platform.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
