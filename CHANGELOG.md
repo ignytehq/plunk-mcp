@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `zod` 4.6.5 → 4.6.7, for GHSA-mrhx-c7xc-m3w5.
 - Removing the package managers from the Docker image also removes the vulnerable packages bundled with
   npm, which were most of what image scanners reported.
+- The Docker image installs Alpine's busybox update, for CVE-2026-124747, which the Node base image does
+  not include yet.
 
 ## [3.0.0] - 2026-12-13
 
