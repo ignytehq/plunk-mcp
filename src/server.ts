@@ -14,7 +14,7 @@ import { confirmationFor } from "./confirmations.js";
 import type { Project, ProjectRegistry } from "./projects.js";
 import type { ToolDef } from "./types.js";
 
-export const VERSION = "3.0.0";
+export const VERSION = "3.0.1";
 
 const CONFIRM_KEY = (tool: string) => `confirm_${tool}`;
 
