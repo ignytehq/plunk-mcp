@@ -21,6 +21,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       matrix:
         node: [22, 24, 26]
@@ -36,6 +37,8 @@ jobs:
   image:
     needs: test
     runs-on: ubuntu-latest
+    # Normally about 3 minutes. Without this a stuck build runs for 6 hours.
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
