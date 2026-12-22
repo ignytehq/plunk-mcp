@@ -11,6 +11,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `npm run api-diff` (`scripts/plunk-api-diff.mjs`): compares Plunk's API between two releases from its
   source and flags changes to endpoints the tools call. `package.json` now records `plunkTested`.
 
+### Changed
+- Over HTTP, one tool call's arguments may hold at most 100,000 array elements and object keys together.
+  A larger call gets an error saying so. For a very large contact import, pass `csv` instead of
+  `contacts`. Stdio has no such limit.
+- Over HTTP, a batch of more than 100 JSON-RPC messages is refused, and a 2026-07-28 request must carry
+  the `MCP-Protocol-Version` header, as the protocol requires. Both come from the MCP SDK.
+- The Docker image no longer contains npm, npx, corepack or yarn; the server only needs `node`.
+  Running the package with `npx` outside Docker is unchanged.
+
+### Security
+- `@modelcontextprotocol/server` 2.0.0 → 2.6.0. This fixes unbounded request bodies and batches
+  (GHSA-f897-62hf-6gxq) and memory exhaustion while validating a request (GHSA-46jr-4wx8-v453); the
+  second needs the 100,000 limit above to take effect. The same update covers GHSA-jm63-cq47-j5jp and
+  GHSA-rvq5-wwqv-78pq, which did not affect this server: it builds a new server for every request and
+  checks each token's audience itself. The 16 MiB request limit for image uploads is unchanged.
+- `zod` 4.6.5 → 4.6.7, for GHSA-mrhx-c7xc-m3w5.
+- Removing the package managers from the Docker image also removes the vulnerable packages bundled with
+  npm, which were most of what image scanners reported.
+
 ## [3.0.0] - 2026-12-13
 
 Requires **Plunk v0.20.0 or newer**. Plunk rewrote its analytics API in v0.17, removing three of the

@@ -80,6 +80,8 @@ export type ServerOptions = {
   codec: RequestStateCodec<ConfirmState>;
   /** Serving 2025-era traffic over stateless HTTP, where a push-style prompt has no way back. */
   statelessLegacy?: boolean;
+  /** Most array elements and object keys one call's arguments may hold. Unset means no limit. */
+  maxInputElements?: number;
 };
 
 /**
@@ -175,7 +177,11 @@ async function confirmationGate(
 export function buildServer(opts: ServerOptions): McpServer {
   const server = new McpServer(
     { name: "plunk-mcp", version: VERSION },
-    { capabilities: { tools: {} }, requestState: { verify: (state, ctx) => opts.codec.verify(state, ctx) } },
+    {
+      capabilities: { tools: {} },
+      requestState: { verify: (state, ctx) => opts.codec.verify(state, ctx) },
+      maxToolInputElements: opts.maxInputElements,
+    },
   );
 
   for (const base of opts.tools) {

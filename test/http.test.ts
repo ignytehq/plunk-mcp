@@ -143,6 +143,48 @@ describe("HTTP transport", () => {
     expect(textOf(res.body)).toMatch(/fetch failed|ECONNREFUSED|connect/i);
   });
 
+  // The SDK stops at 4 MiB unless told otherwise, which is smaller than an image Plunk accepts.
+  it.each([{ modern: false }, { modern: true }])("takes a 10 MB image upload (modern: $modern)", async ({ modern }) => {
+    const url = await start();
+    const content = Buffer.alloc(10_000_000, 1).toString("base64");
+    const res = await rpc(
+      url,
+      "tools/call",
+      { name: "plunk_upload_image", arguments: { filename: "x.png", contentType: "image/png", content } },
+      { modern },
+    );
+    expect(res.status).toBe(200);
+    expect(textOf(res.body)).toMatch(/fetch failed|ECONNREFUSED|connect/i);
+  });
+
+  it("refuses a body over 16 MiB, with or without a declared length", async () => {
+    const url = await start();
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+    const big = Buffer.alloc(16 * 1024 * 1024 + 1, 0x20);
+    // The server may answer and hang up before the whole body is sent.
+    const declared = await fetch(url, { method: "POST", headers, body: big }).catch(() => undefined);
+    if (declared) expect(declared.status).toBe(413);
+    const streamed = await fetch(url, {
+      method: "POST",
+      headers,
+      body: new Blob([big]).stream(),
+      duplex: "half",
+    } as RequestInit).catch(() => undefined);
+    if (streamed) expect(streamed.status).toBe(413);
+    expect((await fetch(new URL("/healthz", url))).status).toBe(200);
+  });
+
+  it("refuses tool arguments with too many elements, and keeps serving", async () => {
+    const url = await start();
+    const contacts = (n: number) => Array.from({ length: n }, (_, i) => ({ email: `p${i}@example.com` }));
+    const over = await rpc(url, "tools/call", { name: "plunk_import_contacts", arguments: { contacts: contacts(50_001) } });
+    expect(over.body.result.isError).toBe(true);
+    expect(textOf(over.body)).toContain("100000");
+    // A large but reasonable import still gets as far as Plunk.
+    const under = await rpc(url, "tools/call", { name: "plunk_import_contacts", arguments: { contacts: contacts(10_000) } });
+    expect(textOf(under.body)).toMatch(/fetch failed|ECONNREFUSED|connect/i);
+  });
+
   it("returns 404 off the MCP path", async () => {
     const url = await start();
     const res = await fetch(new URL("/elsewhere", url), { method: "POST", body: "{}" });

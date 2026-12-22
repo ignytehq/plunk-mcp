@@ -11,6 +11,12 @@ RUN npm ci --ignore-scripts
 COPY src ./src
 RUN npx tsc
 
+# Production dependencies only, installed here so the final image needs no npm.
+FROM node:22-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
+
 FROM node:22-alpine
 LABEL org.opencontainers.image.source="https://github.com/ignytehq/plunk-mcp" \
       org.opencontainers.image.description="MCP server for Plunk, over Streamable HTTP" \
@@ -21,9 +27,15 @@ ENV NODE_ENV=production \
     PLUNK_MCP_HOST=0.0.0.0 \
     PLUNK_MCP_PORT=3000
 
+# The server only needs `node`. The package managers the base image ships are
+# unused here, and their bundled packages are most of what scanners flag.
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+      /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+COPY package.json ./
+COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 
 # The image's own unprivileged user. Nothing is written to disk.

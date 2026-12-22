@@ -26,6 +26,14 @@ import { challenge, metadataPaths, protectedResourceMetadata, providerKeys, veri
 /** Largest request body accepted. An image upload's base64 is the biggest thing a tool takes. */
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 
+/**
+ * Most array elements and object keys, together, in one tool call's arguments.
+ * A small body can hold millions of them, and validating those can exhaust
+ * memory (GHSA-46jr-4wx8-v453). Contact import is the largest legitimate use;
+ * its `csv` form is one string, so it is not held to this.
+ */
+export const MAX_INPUT_ELEMENTS = 100_000;
+
 const digest = (s: string) => createHash("sha256").update(s).digest();
 
 /** Constant-time comparison; hashing first makes the lengths equal. */
@@ -138,6 +146,8 @@ export async function serveHttp(
   const metadataAt = new Set(cfg.oauth ? metadataPaths(cfg.oauth) : []);
   const mcp = createMcpHandler(factory, {
     onerror: (err) => console.error(`plunk-mcp: ${err.message}`),
+    // The SDK's own default is 4 MiB, too small for an image upload.
+    maxRequestBodySize: MAX_BODY_BYTES,
   });
 
   const route = async (request: Request): Promise<Response> => {
