@@ -27,6 +27,9 @@ ENV NODE_ENV=production \
     PLUNK_MCP_HOST=0.0.0.0 \
     PLUNK_MCP_PORT=3000
 
+# Alpine's fix for CVE-2026-124747, which the Node base image does not have yet.
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client
+
 # The server only needs `node`. The package managers the base image ships are
 # unused here, and their bundled packages are most of what scanners flag.
 RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
