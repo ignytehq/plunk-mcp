@@ -2,7 +2,7 @@
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { ConfigError, loadConfig } from "./config.js";
 import { ProjectRegistry } from "./projects.js";
-import { serveHttp } from "./http.js";
+import { MAX_INPUT_ELEMENTS, serveHttp } from "./http.js";
 import { VERSION, buildServer, confirmationCodec } from "./server.js";
 import { allTools, filterReadOnly } from "./tools/index.js";
 
@@ -49,6 +49,7 @@ async function main() {
         allowUnconfirmed: config.allowUnconfirmed,
         codec,
         statelessLegacy: ctx.era === "legacy",
+        maxInputElements: MAX_INPUT_ELEMENTS,
       }),
     );
     const methods = [
