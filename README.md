@@ -162,15 +162,15 @@ services:
       PLUNK_MCP_STATE_SECRET: ${PLUNK_MCP_STATE_SECRET}
 ```
 
-Put it behind your reverse proxy with TLS; clients need https. Tags follow releases: `3`, `3.0`,
-`3.0.1`. Images are built for amd64 and arm64.
+Put it behind your reverse proxy with TLS; clients need https. Tags follow releases: `3`, `3.1`,
+`3.1.0`. Images are built for amd64 and arm64.
 
 **Confirmations over HTTP.** Clients on the 2026-07-28 protocol get the same confirmation prompt as
 over stdio. The question carries a signed token tied to the exact tool, project and arguments, so a
-"yes" cannot be forged, replayed, or reused for a different call. If you run more than one copy of
+"yes" cannot be forged, used twice, or reused for a different call. If you run more than one copy of
 the server behind a load balancer, give them the same `PLUNK_MCP_STATE_SECRET`, so a question asked by
-one copy can be answered at another. Clients on the 2025 protocol cannot answer a server's question
-over stateless HTTP, so the nine gated tools refuse them with an explanation. Either use stdio for
+one copy can be answered at another; each copy remembers only the approvals it has used itself. Clients on the 2025 protocol cannot answer a server's question
+over stateless HTTP, so the gated calls refuse them with an explanation. Either use stdio for
 those clients, or set `PLUNK_ALLOW_UNCONFIRMED_SENDS=true` and rely on the client's own approval of
 each tool call.
 
@@ -258,7 +258,7 @@ others) can use these to set sensible defaults; that per-tool choice is yours to
 `plunk_start_workflow_execution`) are marked destructive: not destructive in the delete sense, but
 irreversible in the only sense that matters for email.
 
-**Sends and bulk deletes ask a human first.** Nine tools are gated behind a confirmation the model
+**Sends and bulk deletes ask a human first.** Thirteen tools are gated behind a confirmation the model
 cannot grant itself — it arrives through an elicitation round-trip, on a channel the model never
 writes to, so a `true` originated with the person at the keyboard:
 
@@ -266,6 +266,9 @@ writes to, so a `true` originated with the person at the keyboard:
 |---|---|
 | `plunk_send_campaign` | always |
 | `plunk_send_transactional` | more than one recipient |
+| `plunk_update_workflow` | turning on a workflow that sends email, or, while it is on, changing its trigger, allowing re-entry or changing its throttle |
+| `plunk_add_workflow_step` / `plunk_insert_workflow_step` | adding an email step to a workflow that is on |
+| `plunk_start_workflow_execution` | the workflow sends email |
 | `plunk_bulk_delete_campaigns` / `_workflows` / `_templates` / `_contacts` | always |
 | `plunk_bulk_unsubscribe_contacts` | always |
 | `plunk_cancel_all_workflow_executions` | always |

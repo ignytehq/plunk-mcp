@@ -45,6 +45,7 @@ async function main() {
       buildServer({
         registry,
         tools,
+        readOnly: config.readOnly,
         era: ctx.era,
         allowUnconfirmed: config.allowUnconfirmed,
         codec,
@@ -66,7 +67,7 @@ async function main() {
     // connection. The modern era is what carries input_required, so the
     // confirmation gate has a wire to travel on where the client supports it.
     serveStdio((ctx) =>
-      buildServer({ registry, tools, era: ctx.era, allowUnconfirmed: config.allowUnconfirmed, codec }),
+      buildServer({ registry, tools, readOnly: config.readOnly, era: ctx.era, allowUnconfirmed: config.allowUnconfirmed, codec }),
     );
     console.error(`plunk-mcp ${VERSION} ready on stdio (${mode}${scope})`);
   }
