@@ -312,7 +312,7 @@ export const campaignTools: ToolDef[] = [
       useWhen:
         "A send was started in error, or a scheduled send should no longer happen.",
       note:
-        "Only stops recipients not yet reached; delivered mail cannot be recalled. A cancelled campaign returns to an editable draft, so it can be fixed and sent again.",
+        "Only stops recipients not yet reached; delivered mail cannot be recalled. If nothing had gone out yet, the campaign returns to an editable draft. Once any mail has gone out it stays CANCELLED and cannot be resumed; duplicate it to send again.",
     }),
     schema: Id,
     handler: ({ id }, plunk) => plunk.post(`/campaigns/${enc(id)}/cancel`),

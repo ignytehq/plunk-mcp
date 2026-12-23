@@ -34,6 +34,10 @@ describe("confirmation table", () => {
       "plunk_bulk_unsubscribe_contacts",
       "plunk_cancel_all_workflow_executions",
       "plunk_delete_domain",
+      "plunk_update_workflow",
+      "plunk_add_workflow_step",
+      "plunk_insert_workflow_step",
+      "plunk_start_workflow_execution",
     ]) {
       expect(confirmationFor(name), `${name} is not gated`).toBeDefined();
     }
@@ -87,7 +91,7 @@ describe("campaign send prompt", () => {
   it("is grounded in what the API reports", async () => {
     const message = (await build(
       { id: "abc" },
-      clientReturning({ name: "Q3 Newsletter", subject: "What's new", recipients: 14203 }),
+      clientReturning({ success: true, data: { name: "Q3 Newsletter", subject: "What's new", totalRecipients: 14203 } }),
     ))!;
     expect(message).toContain("Q3 Newsletter");
     expect(message).toContain("What's new");
@@ -97,9 +101,9 @@ describe("campaign send prompt", () => {
 
   it("says when a send is scheduled rather than immediate", async () => {
     const at = "2026-10-01T09:00:00Z";
-    const message = (await build({ id: "abc", scheduledFor: at }, clientReturning({ recipients: 5 })))!;
+    const message = (await build({ id: "abc", scheduledFor: at }, clientReturning({ success: true, data: { totalRecipients: 5 } })))!;
     expect(message).toContain(at);
-    expect((await build({ id: "abc" }, clientReturning({ recipients: 5 })))!).toContain("immediately");
+    expect((await build({ id: "abc" }, clientReturning({ success: true, data: { totalRecipients: 5 } })))!).toContain("immediately");
   });
 
   // A confirmation prompt must never be the reason a call fails.
@@ -110,7 +114,7 @@ describe("campaign send prompt", () => {
   });
 
   it("falls back to the audience type when no count is reported", async () => {
-    const message = (await build({ id: "abc" }, clientReturning({ audienceType: "SEGMENT" })))!;
+    const message = (await build({ id: "abc" }, clientReturning({ success: true, data: { audienceType: "SEGMENT" } })))!;
     expect(message).toContain("SEGMENT");
   });
 });
@@ -136,5 +140,71 @@ describe("bulk prompts", () => {
       clientThatFails,
     ))!;
     expect(message).toContain("1 campaign?");
+  });
+});
+
+describe("workflow prompts", () => {
+  const workflow = (over: Record<string, unknown> = {}) =>
+    clientReturning({
+      name: "Welcome",
+      enabled: true,
+      allowReentry: false,
+      throttle: null,
+      steps: [{ type: "TRIGGER" }, { type: "SEND_EMAIL" }, { type: "DELAY" }, { type: "SEND_EMAIL" }],
+      ...over,
+    });
+  const noEmail = { steps: [{ type: "TRIGGER" }, { type: "WEBHOOK" }] };
+  const update = confirmationFor("plunk_update_workflow")!;
+
+  it("asks before turning on a workflow that sends email", async () => {
+    const message = (await update({ id: "w", enabled: true }, workflow({ enabled: false })))!;
+    expect(message).toContain('Turn on workflow "Welcome"');
+    expect(message).toContain("2 emails");
+  });
+
+  it("asks before widening a live one", async () => {
+    expect(await update({ id: "w", triggerConfig: { eventName: "login" } }, workflow())).toContain('start on "login"');
+    expect(await update({ id: "w", allowReentry: true }, workflow())).toContain("more than once");
+    expect(await update({ id: "w", throttle: null }, workflow({ throttle: { window: "1h" } }))).toContain("how often");
+  });
+
+  it("does not ask when no more email can result", async () => {
+    expect(await update({ id: "w", enabled: false }, clientThatFails)).toBeNull();
+    expect(await update({ id: "w", name: "New name" }, clientThatFails)).toBeNull();
+    expect(await update({ id: "w", enabled: true }, workflow())).toBeNull();
+    expect(await update({ id: "w", enabled: true }, workflow({ enabled: false, ...noEmail }))).toBeNull();
+    expect(await update({ id: "w", triggerConfig: { eventName: "x" } }, workflow({ enabled: false }))).toBeNull();
+    expect(await update({ id: "w", throttle: "24h" }, workflow())).toBeNull();
+  });
+
+  it("asks before adding an email step to a live workflow, even one with no email yet", async () => {
+    for (const name of ["plunk_add_workflow_step", "plunk_insert_workflow_step"]) {
+      const build = confirmationFor(name)!;
+      const step = { id: "w", type: "SEND_EMAIL", name: "Hello" };
+      expect(await build(step, workflow(noEmail)), name).toContain("which is live");
+      expect(await build(step, workflow({ enabled: false })), name).toBeNull();
+      expect(await build({ ...step, type: "DELAY" }, workflow()), name).toBeNull();
+    }
+  });
+
+  it("names the contact when starting a run", async () => {
+    const start = confirmationFor("plunk_start_workflow_execution")!;
+    const plunk = {
+      get: async (path: string) =>
+        path.startsWith("/contacts/")
+          ? { email: "ada@example.com", data: { plan: "pro" } }
+          : { name: "Welcome", enabled: true, steps: [{ type: "SEND_EMAIL" }] },
+    } as unknown as PlunkClient;
+    const message = (await start({ id: "w", contactId: "c" }, plunk))!;
+    expect(message).toContain("ada@example.com");
+    expect(message).toContain("1 email.");
+    expect(await start({ id: "w", contactId: "c" }, workflow(noEmail))).toBeNull();
+  });
+
+  it("asks when the workflow cannot be read", async () => {
+    expect(await update({ id: "w", enabled: true }, clientThatFails)).toContain("may send email");
+    expect(await update({ id: "w", allowReentry: true }, clientThatFails)).toBeTruthy();
+    expect(await confirmationFor("plunk_start_workflow_execution")!({ id: "w", contactId: "c" }, clientThatFails)).toContain("contact c");
+    expect(await confirmationFor("plunk_add_workflow_step")!({ id: "w", type: "SEND_EMAIL", name: "Hi" }, clientThatFails)).toBeTruthy();
   });
 });

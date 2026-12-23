@@ -131,6 +131,29 @@ describe("HTTP transport", () => {
     expect(textOf(answered.body)).toMatch(/fetch failed|ECONNREFUSED|connect/i);
   });
 
+  it("lets 2026-07-28 clients cache the tool list and discovery", async () => {
+    const url = await start();
+    for (const method of ["tools/list", "server/discover"]) {
+      const { body } = await rpc(url, method, {}, { modern: true });
+      expect(body.result.ttlMs, method).toBe(3_600_000);
+      expect(body.result.cacheScope, method).toBe("private");
+    }
+  });
+
+  // Each HTTP request gets a new server instance; used approvals must outlive it.
+  it("accepts an approval only once across requests", async () => {
+    const url = await start();
+    const call = { name: BULK.name, arguments: BULK.args };
+    const asked = await rpc(url, "tools/call", call, { modern: true });
+    const answer = {
+      ...call,
+      requestState: asked.body.result.requestState,
+      inputResponses: { [`confirm_${BULK.name}`]: { action: "accept", content: { confirm: true } } },
+    };
+    expect(textOf((await rpc(url, "tools/call", answer, { modern: true })).body)).not.toContain("already used");
+    expect(textOf((await rpc(url, "tools/call", answer, { modern: true })).body)).toContain("already used");
+  });
+
   it("refuses gated tools to 2025-era clients, saying why", async () => {
     const url = await start();
     const res = await rpc(url, "tools/call", { name: BULK.name, arguments: BULK.args });

@@ -5,7 +5,31 @@ All notable changes to `@ignytehq/plunk-mcp` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.1.0] - 2026-12-23
+
+Checked against Plunk v0.21.0. v0.20.0 is still the minimum.
+
+### Added
+- Confirmation before an automation starts emailing people: turning on a workflow that sends email,
+  changing the trigger, re-entry or throttle of one that is on, adding an email step to one that is on,
+  and starting one for a contact. If the workflow cannot be read, the prompt is shown anyway. As with
+  the other gated calls, 2025-protocol clients over HTTP are refused.
+- Server instructions: how campaigns, workflows, projects and confirmations fit together, for clients
+  that pass them to the model.
+- On the 2026-07-28 protocol, clients may cache the tool list for an hour instead of fetching over
+  100 KB each time. The server also gives a display name, description and website, and no longer claims
+  to announce tool-list changes, which never happen.
+
+### Fixed
+- An approval works once. On the 2026-07-28 protocol, resending an approved call within ten minutes ran
+  it again, although the README said it could not.
+- A call cancelled while its confirmation is being prepared or answered no longer goes ahead.
+- The `plunk_send_campaign` prompt shows the campaign's name, subject and recipient count. It showed
+  only the id and "its configured audience", because Plunk wraps that response in `data` and names the
+  count `totalRecipients`.
+- `plunk_update_workflow` no longer offers the `SCHEDULE` trigger. Plunk never ran such workflows, and
+  v0.21 refuses them.
+- `plunk_cancel_campaign` says that a campaign returns to draft only if no mail had gone out.
 
 ## [3.0.1] - 2026-12-22
 

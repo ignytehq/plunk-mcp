@@ -52,6 +52,37 @@ describe("tool registration", () => {
   });
 });
 
+describe("what the server says about itself", () => {
+  it("gives the model instructions that only name real tools", async () => {
+    await withSession({ era: "legacy" }, async (s) => {
+      const { instructions, serverInfo, capabilities } = await s.initialize();
+      expect(serverInfo.title).toBe("Plunk");
+      expect(capabilities.tools.listChanged).toBe(false);
+      const names = new Set(allTools.map((t) => t.name));
+      const mentioned = instructions.match(/plunk_[a-z_]+/g);
+      expect(mentioned.length).toBeGreaterThan(5);
+      expect(mentioned.filter((n: string) => !names.has(n))).toEqual([]);
+    });
+  });
+
+  it("says when it is read-only, without advice on sending", async () => {
+    await withSession({ era: "legacy", env: { PLUNK_READ_ONLY: "true" } }, async (s) => {
+      const { instructions } = await s.initialize();
+      expect(instructions).toContain("read-only");
+      expect(instructions).not.toContain("plunk_send_campaign");
+    });
+  });
+
+  it("names the projects when there are several", async () => {
+    await withSession(
+      { era: "legacy", env: { PLUNK_API_KEY_1: "sk_a", PLUNK_API_KEY_2: "sk_b", PLUNK_PROJECT_NAME_2: "Newsletter" } },
+      async (s) => {
+        expect((await s.initialize()).instructions).toContain('"newsletter"');
+      },
+    );
+  });
+});
+
 describe("confirmation gate — 2025-era clients", () => {
   it("runs the tool once the human accepts", async () => {
     await withSession(
@@ -135,6 +166,18 @@ describe("confirmation gate — modern clients", () => {
         [BULK.key]: { action: "accept", content: { confirm: true } },
       });
       expect(Session.text(res)).toContain("not asked for this call");
+    });
+  });
+
+  it("accepts an approval only once", async () => {
+    await withSession({ era: "modern" }, async (s) => {
+      const first = await s.callTool(BULK.name, BULK.args);
+      const yes = { [BULK.key]: { action: "accept", content: { confirm: true } } };
+      const used = await s.callTool(BULK.name, BULK.args, yes, first.result?.requestState);
+      expect(Session.text(used)).toMatch(/fetch failed|ECONNREFUSED|connect/i);
+      const again = await s.callTool(BULK.name, BULK.args, yes, first.result?.requestState);
+      expect(Session.text(again)).toContain("already used");
+      expect(again.result?.isError).toBe(true);
     });
   });
 

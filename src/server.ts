@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   McpServer,
   acceptedContent,
@@ -11,10 +11,13 @@ import {
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { confirmationFor } from "./confirmations.js";
+import { instructionsFor } from "./instructions.js";
 import type { Project, ProjectRegistry } from "./projects.js";
 import type { ToolDef } from "./types.js";
 
-export const VERSION = "3.0.1";
+export const VERSION = "3.1.0";
+
+const LIST_TTL_MS = 60 * 60 * 1000;
 
 const CONFIRM_KEY = (tool: string) => `confirm_${tool}`;
 
@@ -26,7 +29,8 @@ const CONFIRM_REQUEST_SCHEMA = {
   properties: {
     confirm: {
       type: "boolean" as const,
-      description: "Confirm this action. It cannot be undone.",
+      title: "Yes, go ahead",
+      description: "Nothing happens unless this is ticked.",
     },
   },
   required: ["confirm"],
@@ -41,7 +45,26 @@ const refusal = (t: string): CallToolResult => ({ content: [{ type: "text", text
  * can only approve the call it was asked for, not a different recipient list
  * or another project, and cannot be invented without the prompt ever showing.
  */
-type ConfirmState = { t: string; p: number; h: string };
+type ConfirmState = { t: string; p: number; h: string; n: string };
+
+const CONFIRM_TTL_SECONDS = 600;
+
+/**
+ * Approvals already acted on, until their state would have expired anyway.
+ * Without this, resending an approved call within the ten minutes would send
+ * the email again. Per process: copies behind a load balancer each keep their own.
+ */
+const spent = new Map<string, number>();
+
+/** True the first time an approval is used, false ever after. */
+function spend(nonce: string): boolean {
+  const now = Date.now();
+  for (const [n, expires] of spent) if (expires <= now) spent.delete(n);
+  if (spent.has(nonce)) return false;
+  // A minute over the state's own life, so the two clocks cannot leave a gap.
+  spent.set(nonce, now + (CONFIRM_TTL_SECONDS + 60) * 1000);
+  return true;
+}
 
 const argsHash = (args: unknown) => createHash("sha256").update(stableJson(args)).digest("base64url");
 
@@ -66,7 +89,7 @@ function stableJson(v: unknown): string {
 export function confirmationCodec(secret?: string): RequestStateCodec<ConfirmState> {
   return createRequestStateCodec<ConfirmState>({
     key: secret ?? randomBytes(32),
-    ttlSeconds: 600,
+    ttlSeconds: CONFIRM_TTL_SECONDS,
     // Bound to the caller too, so one client's approval is useless to another.
     bind: (ctx) => `${ctx.mcpReq.method}\0${ctx.http?.authInfo?.clientId ?? ""}`,
   });
@@ -75,6 +98,7 @@ export function confirmationCodec(secret?: string): RequestStateCodec<ConfirmSta
 export type ServerOptions = {
   registry: ProjectRegistry;
   tools: ToolDef[];
+  readOnly: boolean;
   era: "legacy" | "modern";
   allowUnconfirmed: boolean;
   codec: RequestStateCodec<ConfirmState>;
@@ -127,7 +151,12 @@ async function confirmationGate(
     // — declined, cancelled, or malformed — stops here rather than re-asking,
     // so a refusal cannot be ground down by repetition.
     const answer = acceptedContent(responses, key, ConfirmResponse);
-    return answer?.confirm === true ? undefined : refusal("Not confirmed — nothing was sent or deleted.");
+    if (answer?.confirm !== true) {
+      return refusal("Not confirmed — nothing was sent or deleted.");
+    }
+    return spend(state.n)
+      ? undefined
+      : refusal("This approval was already used, so nothing more was done. Check whether the first call went through before asking again.");
   }
 
   const built = await builder(args, project.client);
@@ -142,7 +171,7 @@ async function confirmationGate(
       inputRequests: {
         [key]: inputRequired.elicit({ message, requestedSchema: CONFIRM_REQUEST_SCHEMA }),
       },
-      requestState: await opts.codec.mint({ t: tool.name, p: project.slot, h: argsHash(args) }, ctx),
+      requestState: await opts.codec.mint({ t: tool.name, p: project.slot, h: argsHash(args), n: randomUUID() }, ctx),
     });
   }
 
@@ -176,9 +205,23 @@ async function confirmationGate(
 /** One MCP server instance. Transports build one per connection (stdio) or per request (HTTP). */
 export function buildServer(opts: ServerOptions): McpServer {
   const server = new McpServer(
-    { name: "plunk-mcp", version: VERSION },
     {
-      capabilities: { tools: {} },
+      name: "plunk-mcp",
+      title: "Plunk",
+      version: VERSION,
+      description: "Email, contacts, campaigns, workflows and analytics in Plunk. Unofficial.",
+      websiteUrl: "https://github.com/ignytehq/plunk-mcp",
+    },
+    {
+      // The tools are fixed for the life of the process, so there is no change
+      // to announce, and clients may keep the list (over 100 KB) for an hour.
+      // Private, because with several projects it names them.
+      capabilities: { tools: { listChanged: false } },
+      cacheHints: {
+        "tools/list": { ttlMs: LIST_TTL_MS, cacheScope: "private" },
+        "server/discover": { ttlMs: LIST_TTL_MS, cacheScope: "private" },
+      },
+      instructions: instructionsFor(opts.registry, opts.readOnly),
       requestState: { verify: (state, ctx) => opts.codec.verify(state, ctx) },
       maxToolInputElements: opts.maxInputElements,
     },
@@ -212,6 +255,10 @@ export function buildServer(opts: ServerOptions): McpServer {
         const pending = await confirmationGate(base, args, project, opts, ctx);
         if (pending) {
           return pending;
+        }
+        // Cancelled while the prompt was being prepared or answered: do nothing.
+        if (ctx.mcpReq.signal.aborted) {
+          return refusal("Cancelled — nothing was sent or changed.");
         }
         try {
           const result = await base.handler(args, project.client);

@@ -36,7 +36,7 @@ const Update = z.object({
   id: z.string(),
   name: z.string().optional(),
   description: z.string().optional(),
-  triggerType: z.enum(["EVENT", "MANUAL", "SCHEDULE"]).optional().describe("EVENT: triggered by track_event. MANUAL: started via plunk_start_workflow_execution. SCHEDULE: runs on a cron schedule."),
+  triggerType: z.enum(["EVENT", "MANUAL"]).optional().describe("EVENT: triggered by track_event. MANUAL: started via plunk_start_workflow_execution."),
   triggerConfig: z.record(z.string(), z.any()).optional(),
   enabled: z.boolean().optional(),
   allowReentry: z.boolean().optional(),
@@ -192,7 +192,7 @@ export const workflowTools: ToolDef[] = [
       useWhen:
         "Enabling or disabling an automation, or changing what sets it off.",
       note:
-        "Enabling a workflow makes it live: matching contacts begin entering it, and steps that send mail will send.",
+        "Enabling a workflow makes it live: matching contacts begin entering it, and steps that send mail will send. For a workflow that sends email, enabling it or widening who enters it asks for confirmation.",
     }),
     schema: Update,
     handler: ({ id, ...body }, plunk) => plunk.patch(`/workflows/${enc(id)}`, body),
@@ -262,7 +262,7 @@ export const workflowTools: ToolDef[] = [
       useWhen:
         "Building out what an automation does, one step at a time.",
       note:
-        "DELAY is capped at 365 days. WEBHOOK url, headers and body interpolate template variables. UPDATE_CONTACT accepts subscriptionAction to change subscription state as part of the step.",
+        "DELAY is capped at 365 days. WEBHOOK url, headers and body interpolate template variables. UPDATE_CONTACT accepts subscriptionAction to change subscription state as part of the step. Adding a SEND_EMAIL step to an enabled workflow asks for confirmation.",
     }),
     schema: AddStep,
     handler: ({ id, ...body }, plunk) => plunk.post(`/workflows/${enc(id)}/steps`, body),
@@ -366,7 +366,7 @@ export const workflowTools: ToolDef[] = [
       useWhen:
         "A contact should go through an automation that its trigger would not catch.",
       note:
-        "Irreversible once mail goes out. Cancel with plunk_cancel_workflow_execution, which only stops steps that have not run yet.",
+        "Asks for confirmation when the workflow sends email. Irreversible once mail goes out. Cancel with plunk_cancel_workflow_execution, which only stops steps that have not run yet.",
     }),
     schema: StartExecution,
     handler: ({ id, ...body }, plunk) => plunk.post(`/workflows/${enc(id)}/executions`, body),
