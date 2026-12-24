@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
+  CLIENT_CAPABILITIES_META_KEY,
   McpServer,
   acceptedContent,
   createRequestStateCodec,
@@ -10,6 +11,18 @@ import {
   type ServerContext,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import {
+  PREVIEW_TOOL,
+  PREVIEW_URI,
+  UI_EXTENSION,
+  campaignPreview,
+  previewOutputSchema,
+  previewResource,
+  previewResourceMeta,
+  previewToolMeta,
+  readPreview,
+  supportsViews,
+} from "./apps/campaign-preview.js";
 import { confirmationFor } from "./confirmations.js";
 import { instructionsFor } from "./instructions.js";
 import type { Project, ProjectRegistry } from "./projects.js";
@@ -202,6 +215,54 @@ async function confirmationGate(
   }
 }
 
+/**
+ * Whether this client can show the campaign preview. `undefined` when there is
+ * no telling: a 2025-era client says so once, at initialize, and over stateless
+ * HTTP that was another request.
+ */
+function showsViews(server: McpServer, ctx: ServerContext, opts: ServerOptions): boolean | undefined {
+  if (opts.era === "modern") {
+    const envelope = ctx.mcpReq.envelope as Record<string, unknown> | undefined;
+    return supportsViews(envelope?.[CLIENT_CAPABILITIES_META_KEY]);
+  }
+  if (opts.statelessLegacy) return undefined;
+  return supportsViews(server.server.getClientCapabilities());
+}
+
+/**
+ * Adds the campaign preview without changing anything for clients that cannot
+ * show it. An `outputSchema` obliges a server to send structured content to
+ * everyone, and some clients then give the model that instead of the text. So
+ * the tool is registered plain, and its entry in tools/list is dressed per client:
+ * - shows views: the view, the output schema, and structured results;
+ * - does not: exactly the plain tool;
+ * - unknown: the view only. The view then reads the text result.
+ */
+function addCampaignPreview(server: McpServer, opts: ServerOptions): void {
+  server.registerResource(
+    "campaign-preview",
+    PREVIEW_URI,
+    { ...previewResource, _meta: previewResourceMeta, cacheHint: { ttlMs: LIST_TTL_MS, cacheScope: "public" } },
+    readPreview,
+  );
+
+  // `use` is marked experimental in the SDK. Should a later version drop it,
+  // the server still starts and every tool still works, without the preview.
+  server.server.use?.("tools/list", async (request, ctx, next) => {
+    const result = (await next(request, ctx)) as { tools: any[] };
+    const shows = showsViews(server, ctx, opts);
+    if (shows === false) return result;
+    return {
+      ...result,
+      tools: result.tools.map((t) =>
+        t.name === PREVIEW_TOOL
+          ? { ...t, _meta: previewToolMeta, ...(shows ? { outputSchema: previewOutputSchema } : {}) }
+          : t,
+      ),
+    };
+  });
+}
+
 /** One MCP server instance. Transports build one per connection (stdio) or per request (HTTP). */
 export function buildServer(opts: ServerOptions): McpServer {
   const server = new McpServer(
@@ -216,7 +277,11 @@ export function buildServer(opts: ServerOptions): McpServer {
       // The tools are fixed for the life of the process, so there is no change
       // to announce, and clients may keep the list (over 100 KB) for an hour.
       // Private, because with several projects it names them.
-      capabilities: { tools: { listChanged: false } },
+      capabilities: {
+        tools: { listChanged: false },
+        resources: { listChanged: false },
+        extensions: { [UI_EXTENSION]: {} },
+      },
       cacheHints: {
         "tools/list": { ttlMs: LIST_TTL_MS, cacheScope: "private" },
         "server/discover": { ttlMs: LIST_TTL_MS, cacheScope: "private" },
@@ -262,7 +327,11 @@ export function buildServer(opts: ServerOptions): McpServer {
         }
         try {
           const result = await base.handler(args, project.client);
-          return text(typeof result === "string" ? result : JSON.stringify(result, null, 2));
+          const reply = text(typeof result === "string" ? result : JSON.stringify(result, null, 2));
+          if (base.name === PREVIEW_TOOL && showsViews(server, ctx, opts)) {
+            return { ...reply, structuredContent: campaignPreview(result, args.id, opts.registry.multi ? project.label : null) };
+          }
+          return reply;
         } catch (err) {
           // Returned as a result rather than thrown, so the model can read the
           // failure and correct itself instead of the call erroring out.
@@ -270,6 +339,10 @@ export function buildServer(opts: ServerOptions): McpServer {
         }
       }) as any,
     );
+  }
+
+  if (opts.tools.some((t) => t.name === PREVIEW_TOOL)) {
+    addCampaignPreview(server, opts);
   }
 
   return server;

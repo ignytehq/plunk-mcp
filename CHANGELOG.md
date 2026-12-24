@@ -5,6 +5,19 @@ All notable changes to `@ignytehq/plunk-mcp` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Campaign preview. In clients that support MCP Apps, `plunk_get_campaign` also shows the rendered email with
+  the campaign's name, subject, sender, status and recipient count, at desktop or mobile width. It works over
+  stdio and HTTP and in read-only mode. The preview only displays: it cannot send, change or approve anything,
+  and sending still asks for confirmation as before.
+- The email in the preview is treated as untrusted. It is shown in a sandboxed frame with scripts off, its
+  links go nowhere, and remote images are replaced by placeholders, because loading one can count as an open.
+- `plunk_get_campaign` returns structured data beside its text to clients that declare MCP Apps support. For
+  every other client its result is unchanged. Over HTTP a 2025-protocol client cannot be asked what it
+  supports, so it sees the preview offered in the tool list and gets the same text result as before.
+
 ## [3.1.0] - 2026-12-23
 
 Checked against Plunk v0.21.0. v0.20.0 is still the minimum.
