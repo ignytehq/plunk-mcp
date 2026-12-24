@@ -12,6 +12,11 @@ export const MODERN_ENVELOPE = {
   "io.modelcontextprotocol/clientCapabilities": { elicitation: {} },
 };
 
+const envelopeFor = (opts: SessionOptions) =>
+  opts.capabilities
+    ? { ...MODERN_ENVELOPE, "io.modelcontextprotocol/clientCapabilities": opts.capabilities }
+    : MODERN_ENVELOPE;
+
 export type ElicitAnswer =
   | { action: "accept"; content: { confirm: boolean } }
   | { action: "decline" };
@@ -82,9 +87,9 @@ export class Session {
     if (!this.proc.killed) this.proc.stdin.write(JSON.stringify(obj) + "\n");
   }
 
-  private request(method: string, params: Record<string, unknown> = {}): Promise<any> {
+  request(method: string, params: Record<string, unknown> = {}): Promise<any> {
     const id = this.nextId++;
-    const meta = this.opts.era === "modern" ? { _meta: MODERN_ENVELOPE } : {};
+    const meta = this.opts.era === "modern" ? { _meta: envelopeFor(this.opts) } : {};
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`timeout: ${method}`)), 5000);
       this.pending.set(id, (m) => { clearTimeout(timer); resolve(m); });
@@ -93,7 +98,7 @@ export class Session {
   }
 
   async initialize() {
-    const meta = this.opts.era === "modern" ? { _meta: MODERN_ENVELOPE } : {};
+    const meta = this.opts.era === "modern" ? { _meta: envelopeFor(this.opts) } : {};
     const res = await this.request("initialize", {
       protocolVersion: this.opts.era === "modern" ? "2026-07-28" : "2025-11-25",
       capabilities: this.opts.capabilities ?? { elicitation: {} },

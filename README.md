@@ -216,9 +216,9 @@ environment, this server would silently talk to the wrong project rather than er
 
 `npm test` builds and runs the suite (vitest). It never touches a real Plunk instance — the
 integration tests point the server at an unroutable address, so a tool that gets past a gate fails at
-the socket, which is what proves it got past.
+the socket, which is what proves it got past. The campaign preview's tests use a local stand-in for Plunk instead.
 
-Eight areas, chosen because each one covers a regression that actually happened during development:
+Nine areas. Most cover a regression that actually happened during development:
 
 - **Annotation invariants** — every tool classified, no orphan rows, the fail-closed default holds,
   and no tool whose verb implies a side effect is admitted to read-only mode.
@@ -238,6 +238,9 @@ Eight areas, chosen because each one covers a regression that actually happened 
 - **HTTP** — the real binary over Streamable HTTP: both protocol eras, the signed confirmation
   round-trip across two separate requests, bearer tokens, Host and Origin checks, and refusing a
   wide bind without authentication.
+- **Campaign preview** — the view and structured data for clients that show views, an unchanged result for
+  those that do not, over stdio and HTTP, and the page itself: a hostile email is stripped and sandboxed, and
+  the page asks its host for nothing but its size and display mode.
 - **Protocol integration** — the real binary over stdio: registration counts, read-only withholding,
   the confirmation round-trip on both protocol eras, declines, malformed confirmations, the bypass
   variable, startup validation, and the `project` argument with several keys.
@@ -327,6 +330,26 @@ separate Plunk project, or a limited key, for anything you would not want an age
 | Activity | 5 | Activity feed, stats, upcoming sends |
 | Analytics | 8 | Overview, timeseries, leaderboard, deliverability, link clicks, engagement heatmap, audience growth, top events |
 | Uploads | 1 | Image uploads for templates and campaigns |
+
+### Campaign preview
+
+In clients that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), `plunk_get_campaign`
+shows the campaign as an email, with its name, subject, sender, status and recipient count. Ask to see a
+campaign and it appears in the conversation.
+
+![A scheduled campaign shown as a rendered email, with its subject, sender and recipient count above it](docs/campaign-preview.png)
+
+- **It only displays.** It has no way to send, change or approve a campaign. Sending still goes through the
+  [confirmation prompt](#safety).
+- **The email is treated as untrusted.** It is shown in a sandboxed frame with scripts off, and its links go
+  nowhere; hover over one to see its address.
+- **Remote images do not load**, because loading one can count as an open and tells the image's host who is
+  looking. Placeholders of the same size stand in for them. `plunk_test_campaign` sends you the real thing.
+- **It shows the campaign as written.** `{{placeholders}}` are not filled in, and the unsubscribe footer Plunk
+  adds when sending is not there yet.
+
+Clients without MCP Apps get the same text result as always. The view is in
+[`src/apps/`](src/apps/campaign-preview.ts).
 
 Tool names follow `plunk_<verb>_<resource>`. Examples:
 
