@@ -162,8 +162,8 @@ services:
       PLUNK_MCP_STATE_SECRET: ${PLUNK_MCP_STATE_SECRET}
 ```
 
-Put it behind your reverse proxy with TLS; clients need https. Tags follow releases: `3`, `3.1`,
-`3.1.0`. Images are built for amd64 and arm64.
+Put it behind your reverse proxy with TLS; clients need https. Tags follow releases: `3`, `3.2`,
+`3.2.0`. Images are built for amd64 and arm64.
 
 **Confirmations over HTTP.** Clients on the 2026-07-28 protocol get the same confirmation prompt as
 over stdio. The question carries a signed token tied to the exact tool, project and arguments, so a

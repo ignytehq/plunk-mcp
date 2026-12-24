@@ -1,6 +1,6 @@
 {
   "name": "@ignytehq/plunk-mcp",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "plunkTested": "0.21.0",
   "description": "Unofficial MCP server for Plunk v0.20+: transactional and scheduled email, contacts, campaigns, segments, templates, workflows, events and analytics, for one Plunk project or several, from any MCP client.",
   "type": "module",

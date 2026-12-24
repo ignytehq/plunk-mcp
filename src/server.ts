@@ -28,7 +28,7 @@ import { instructionsFor } from "./instructions.js";
 import type { Project, ProjectRegistry } from "./projects.js";
 import type { ToolDef } from "./types.js";
 
-export const VERSION = "3.1.0";
+export const VERSION = "3.2.0";
 
 const LIST_TTL_MS = 60 * 60 * 1000;
 
